@@ -411,6 +411,23 @@ async function updateDetail(noST, details) {
   return { noST, detailCount: details.length };
 }
 
+/**
+ * Simpan PO label pada penerimaan pembelian (hasil assertLabelSesuaiPO).
+ * undefined = tidak diubah, null = lepas PO, string = PO baru.
+ */
+async function updateLabelPO(noST, noPO) {
+  if (noPO === undefined) return;
+  const pool = await poolPromise;
+  await pool
+    .request()
+    .input("noST", sql.VarChar(50), noST)
+    .input("noPO", sql.VarChar(13), noPO)
+    .query(`
+      UPDATE PenerimaanSTPembelian_d SET NoPO = @noPO
+      WHERE NoST = @noST AND ISNULL(NoPO, '') <> ISNULL(@noPO, '')
+    `);
+}
+
 /* ============================================================
  * UPDATE STICK (delete old + insert new)
  * ==========================================================*/
@@ -531,10 +548,12 @@ function toIsBagusKulit(value) {
 }
 
 async function createLabel(data) {
-  // Penerimaan pembelian ber-PO: ukuran terkunci ke baris PO.
+  // Penerimaan pembelian ber-PO: PO dipilih per label, ukuran terkunci ke baris PO itu.
+  let poLink = { noPO: null };
   if (data.noPenerimaanSTPembelian) {
-    await require("../../po-supplier-st/po-supplier-st-lock").assertLabelSesuaiPO({
+    poLink = await require("../../po-supplier-st/po-supplier-st-lock").assertLabelSesuaiPO({
       noPenerimaan: data.noPenerimaanSTPembelian,
+      noPO: data.noPO,
       idJenisKayu: data.idJenisKayu,
       idUOMTebal: data.idUOMTebal,
       details: data.details || [],
@@ -636,9 +655,10 @@ async function createLabel(data) {
       const penReq = new sql.Request(transaction);
       penReq.input("noST", sql.VarChar(50), noST);
       penReq.input("noPen", sql.VarChar(50), data.noPenerimaanSTPembelian);
+      penReq.input("noPO", sql.VarChar(13), poLink.noPO ?? null);
       await penReq.query(`
-        INSERT INTO PenerimaanSTPembelian_d (NoPenerimaanST, NoST)
-        VALUES (@noPen, @noST)
+        INSERT INTO PenerimaanSTPembelian_d (NoPenerimaanST, NoST, NoPO)
+        VALUES (@noPen, @noST, @noPO)
       `);
     }
 
@@ -912,6 +932,7 @@ async function getPdfData(noST) {
 }
 
 module.exports = {
+  updateLabelPO,
   releasePrintStatus,
   getHeader,
   getDetail,

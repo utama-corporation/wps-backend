@@ -27,10 +27,10 @@ BEGIN
       END;
 
     DECLARE @old nvarchar(max) = (
-      SELECT NoPO, NoUrut, IdJenisKayu, Tebal, Lebar, Panjang, JmlhBatang, IdUOMTblLebar
+      SELECT NoPO, NoUrut, IdJenisKayu, Ton
       FROM deleted ORDER BY NoPO, NoUrut FOR JSON PATH, INCLUDE_NULL_VALUES);
     DECLARE @new nvarchar(max) = (
-      SELECT NoPO, NoUrut, IdJenisKayu, Tebal, Lebar, Panjang, JmlhBatang, IdUOMTblLebar
+      SELECT NoPO, NoUrut, IdJenisKayu, Ton
       FROM inserted ORDER BY NoPO, NoUrut FOR JSON PATH, INCLUDE_NULL_VALUES);
 
     IF @action = 'UPDATE' AND @old = @new RETURN;
