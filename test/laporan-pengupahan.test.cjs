@@ -110,10 +110,10 @@ const laporanReport = require(path.join(modul, "laporan-pengupahan-report.js"));
       totalUpah: 18900,
     });
     const satu = out.groups[1];
-    // Inch (Tebal 1) dinormalisasi ke 25,4 mm; nomor urut berlanjut antar kru.
+    // Inch (Tebal 1) dinormalisasi ke 25,4 mm; nomor urut per tanggal, juga antar kru.
     assert.deepEqual(satu.rows.map((r) => [r.no, r.tanggal, r.tebal]), [
-      [3, "2026-11-02", 25.4],
-      [4, "2026-11-03", 25.4],
+      [2, "2026-11-02", 25.4],
+      [3, "2026-11-03", 25.4],
     ]);
     assert.equal(satu.rows[1].keterangan, "Tarif belum diatur untuk tebal 25,4 mm");
     assert.deepEqual(plain(satu.total), {
@@ -141,33 +141,81 @@ const laporanReport = require(path.join(modul, "laporan-pengupahan-report.js"));
       ["2026-11-05", 2, 5],
     ]);
     assert.equal(gabung[0].rows[1].keterangan, "Tarif belum diatur untuk tebal 30 mm");
-    console.log("PASS header Stick By, baris per tanggal + tebal, subtotal kru, grand total");
+    const urutTanggal = svc.grup([
+      ...[10, 20, 30].map((tebal, i) => svc.baris(baris(`U.${i}`, "2026-12-01", "K", tebal, 1, 1, "PENDEK", 100, 100), i + 1)),
+      ...[10, 20, 30, 40, 50].map((tebal, i) => svc.baris(baris(`V.${i}`, "2026-12-02", "K", tebal, 1, 1, "PENDEK", 100, 100), i + 4)),
+    ]);
+    assert.deepEqual(urutTanggal[0].rows.map((r) => [r.no, r.tanggal]), [
+      [1, "2026-12-01"],
+      [1, "2026-12-01"],
+      [1, "2026-12-01"],
+      [2, "2026-12-02"],
+      [2, "2026-12-02"],
+      [2, "2026-12-02"],
+      [2, "2026-12-02"],
+      [2, "2026-12-02"],
+    ]);
+    console.log("PASS header Stick By, baris per tanggal + tebal, nomor per tanggal, subtotal kru, grand total");
   }
 
   {
     const html = laporanReport.buildHtml(laporan);
-    assert.ok(html.includes("<h1>Rekap Pengupahan Stick</h1>"), "judul laporan");
+    assert.ok(html.includes("<h1>Rangkuman Upah Kru Stick</h1>"), "judul laporan");
     const sumber = fs.readFileSync(path.join(modul, "laporan-pengupahan-report.js"), "utf8");
-    assert.ok(sumber.includes("<span>WPS - Rekap Pengupahan Stick</span>"), "footer PDF");
-    assert.ok(sumber.includes('title: "WPS - Rekap Pengupahan Stick"'), "judul dokumen PDF");
-    assert.match(html, /Periode: 2026-11-01 s\/d 2026-11-30/);
-    assert.match(html, /<td colspan="8">Stick Lima<\/td>/);
-    assert.match(html, /<td colspan="8">Stick Satu<\/td>/);
+    assert.ok(sumber.includes("<span>WPS - Rangkuman Upah Kru Stick</span>"), "footer PDF");
+    assert.ok(sumber.includes('title: "WPS - Rangkuman Upah Kru Stick"'), "judul dokumen PDF");
+    assert.ok(!html.includes("Rekap Pengupahan Stick"));
+    assert.match(html, /Periode: 01-11-2026 s\/d 30-11-2026/);
+    assert.match(html, /<div class="group">Stick Lima<\/div>/);
+    assert.match(html, /<div class="group">Stick Satu<\/div>/);
+    assert.equal(html.match(/<table>/g).length, 2, "satu tabel per kru");
+    assert.ok(!html.includes("GRAND TOTAL"));
+    assert.ok(html.indexOf('<div class="group">Stick Lima</div>') < html.indexOf("<table>"), "nama kru sebelum tabel");
+    assert.match(html, /h1 \{[^}]*text-align: center/);
+    assert.match(html, /\.periode \{[^}]*text-align: center/);
+    assert.match(html, /\.group \{[^}]*text-align: center/);
+    assert.match(html, /th \{[^}]*text-align: center/);
+    assert.match(html, /th \{[^}]*border-left: 1px solid/);
+    assert.match(html, /td \{[^}]*border-left: 1px solid/);
+    assert.match(html, /<td>01-11-2026<\/td>/, "tanggal dd-mm-yyyy");
     assert.ok(!html.includes("| Tebal"), "tebal tidak lagi di header group");
     assert.match(html, /Subtotal Stick Lima</);
     assert.match(html, /<td class="c">25,4<\/td>/);
     assert.match(html, /Tarif belum diatur untuk tebal 25,4 mm/);
     assert.match(html, /class="catatan"/);
-    assert.match(html, /Tingkat Pendek/);
-    assert.match(html, /Tingkat Panjang/);
+    assert.match(html, /Total Tingkat Feet<br>\(1, 2, 2\.5, 3, 3\.5, 4\)/);
+    assert.match(html, /Upah Tingkat Feet<br>\(1,2, 2\.5, 3, 3\.5, 4\)/);
+    assert.ok(!html.includes("Tingkat Pendek"));
+    assert.ok(!html.includes("Upah Pendek"));
+    assert.match(html, /Total Tingkat Feet<br>\(3, 3\.5, 4, 4\.5\)/);
+    assert.match(html, /Upah Tingkat Feet<br>\(3, 3\.5, 4, 4\.5\)/);
+    assert.ok(!html.includes("Tingkat Panjang"));
+    assert.ok(!html.includes("Upah Panjang"));
     assert.match(html, /@page \{ size: A4 portrait; \}/);
     assert.match(html, /Rp 11\.400,00/);
     assert.match(html, /Rp 18\.900,00/);
-    assert.match(html, /GRAND TOTAL/);
-    assert.match(html, /Rp 23\.900,00/);
+    const contoh = laporanReport.buildHtml({
+      awal: "2026-12-01",
+      akhir: "2026-12-02",
+      groups: [
+        {
+          nama: "KRU A",
+          rows: [
+            { no: 1, tanggal: "2026-12-01", tebal: 18, totalUpah: 100 },
+            { no: 1, tanggal: "2026-12-01", tebal: 25, totalUpah: 100 },
+            { no: 1, tanggal: "2026-12-01", tebal: 38, totalUpah: 100 },
+            { no: 2, tanggal: "2026-12-02", tebal: 18, totalUpah: 100 },
+          ],
+          total: { tingkatPendek: 0, upahPendek: 0, tingkatPanjang: 0, upahPanjang: 0, totalUpah: 400 },
+        },
+      ],
+    });
+    assert.equal((contoh.match(/<td class="c">1<\/td>/g) || []).length, 1, "nomor 1 hanya sekali");
+    assert.equal((contoh.match(/<td class="c">2<\/td>/g) || []).length, 1, "nomor 2 hanya sekali");
+    assert.equal((contoh.match(/<td class="c"><\/td>\s*<td>01-12-2026<\/td>/g) || []).length, 2, "baris lanjutan kosong");
     assert.match(laporanReport.rupiah(1500.5), /Rp 1\.500,50/);
     assert.ok(!html.includes("<script"), "tanpa skrip eksternal");
-    console.log("PASS HTML PDF: header Stick By, baris tanggal + tebal, subtotal, grand total");
+    console.log("PASS HTML PDF: header Stick By, baris tanggal + tebal, subtotal per kru");
   }
 
   {
@@ -240,7 +288,7 @@ const laporanReport = require(path.join(modul, "laporan-pengupahan-report.js"));
     assert.equal(pdf.statusCode, 200);
     assert.equal(pdf.headers["Content-Type"], "application/pdf");
     assert.equal(pdf.headers["Content-Length"], pdfBuffer.length);
-    assert.equal(pdf.headers["Content-Disposition"], 'inline; filename="RekapPengupahanStick_2026-11-01_2026-11-30.pdf"');
+    assert.equal(pdf.headers["Content-Disposition"], 'inline; filename="RangkumanUpahKruStick_2026-11-01_2026-11-30.pdf"');
     assert.equal(pdf.ended, pdfBuffer);
     assert.equal(dibuat.printedBy, "admin");
     assert.equal(dibuat.awal, "2026-11-01");

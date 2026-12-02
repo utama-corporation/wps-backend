@@ -49,7 +49,7 @@ exports.pdf = async (req, res) => {
     });
     res.set({
       "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="RekapPengupahanStick_${p.awal}_${p.akhir}.pdf"`,
+      "Content-Disposition": `inline; filename="RangkumanUpahKruStick_${p.awal}_${p.akhir}.pdf"`,
       "Content-Length": pdf.length,
     });
     return res.end(pdf);

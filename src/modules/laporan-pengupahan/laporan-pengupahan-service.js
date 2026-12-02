@@ -90,16 +90,20 @@ function barisTanggalTebal(labels) {
     }));
 }
 
-/** Header group = NamaStickBy; baris = tanggal + tebal; subtotal per kru. */
+/** Header group = NamaStickBy; baris = tanggal + tebal; nomor urut per tanggal; subtotal per kru. */
 function grup(labels) {
   const groups = new Map();
   for (const r of labels) {
     if (!groups.has(r.nama)) groups.set(r.nama, []);
     groups.get(r.nama).push(r);
   }
+  const nomorTanggal = new Map();
   let no = 0;
   return [...groups.entries()].map(([nama, isi]) => {
-    const rows = barisTanggalTebal(isi).map((b) => ({ no: ++no, ...b }));
+    const rows = barisTanggalTebal(isi).map((b) => {
+      if (!nomorTanggal.has(b.tanggal)) nomorTanggal.set(b.tanggal, ++no);
+      return { no: nomorTanggal.get(b.tanggal), ...b };
+    });
     return { nama, rows, total: jumlah(isi) };
   });
 }
