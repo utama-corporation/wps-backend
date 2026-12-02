@@ -110,10 +110,10 @@ const laporanReport = require(path.join(modul, "laporan-pengupahan-report.js"));
       totalUpah: 18900,
     });
     const satu = out.groups[1];
-    // Inch (Tebal 1) dinormalisasi ke 25,4 mm; nomor urut per tanggal, juga antar kru.
+    // Inch (Tebal 1) dinormalisasi ke 25,4 mm; nomor per tanggal, diulang dari 1 tiap kru.
     assert.deepEqual(satu.rows.map((r) => [r.no, r.tanggal, r.tebal]), [
-      [2, "2026-11-02", 25.4],
-      [3, "2026-11-03", 25.4],
+      [1, "2026-11-02", 25.4],
+      [2, "2026-11-03", 25.4],
     ]);
     assert.equal(satu.rows[1].keterangan, "Tarif belum diatur untuk tebal 25,4 mm");
     assert.deepEqual(plain(satu.total), {
@@ -155,7 +155,7 @@ const laporanReport = require(path.join(modul, "laporan-pengupahan-report.js"));
       [2, "2026-12-02"],
       [2, "2026-12-02"],
     ]);
-    console.log("PASS header Stick By, baris per tanggal + tebal, nomor per tanggal, subtotal kru, grand total");
+    console.log("PASS header Stick By, baris per tanggal + tebal, nomor per tanggal diulang per kru, subtotal kru, grand total");
   }
 
   {
