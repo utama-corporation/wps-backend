@@ -144,6 +144,7 @@ exports.updateLabel = async (req, res) => {
 
     // Validasi jumlah tingkat juga SEBELUM ada yang ditulis.
     const jumlahTingkat = upahStick.parseJumlahTingkat(req.body);
+    await upahStick.assertMaxTingkat({ ...req.body, noST }, jumlahTingkat);
 
     // Cek kunci PO SEBELUM ada yang ditulis (header & detail disimpan terpisah).
     const poLink = await poLock.assertLabelSesuaiPO({

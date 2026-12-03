@@ -134,11 +134,23 @@ const KOSONG = { jenisBundle: null, tarif: null, upah: null, keterangan: null };
   console.log("PASS jumlah tingkat: kosong, angka, ditolak bila tidak valid");
 }
 
+// Batas tingkat berasal dari tarif yang berlaku; tarif lama tanpa kolom tetap lolos.
+{
+  const tarif = { TarifBundlePendek: 1500, TarifBundlePanjang: 1200.5, MaxTingkat: 5 };
+  assert.equal(upah.cekMaxTingkat(tarif, 5), null);
+  assert.equal(upah.cekMaxTingkat(tarif, 6), "Jumlah Tingkat tidak boleh melebihi 5");
+  assert.equal(upah.cekMaxTingkat(tarif, null), null);
+  assert.equal(upah.cekMaxTingkat({ TarifBundlePendek: 1500 }, 999), null);
+  assert.throws(() => upah.assertMaxTingkatRow(tarif, 7), (e) => e.statusCode === 400);
+  console.log("PASS max tingkat: batas dari tarif berlaku, tarif lama tanpa batas");
+}
+
 // Validasi master.
 {
-  const ok = { idJenisKayu: 3, tebal: "45,5", tarifBundlePendek: 1500, tarifBundlePanjang: 0, berlakuMulai: "2026-12-01" };
-  assert.deepEqual(plain(master.validate(ok)), { idJenisKayu: 3, tebal: 45.5, tarifBundlePendek: 1500, tarifBundlePanjang: 0, berlakuMulai: "2026-12-01", enable: true });
+  const ok = { idJenisKayu: 3, tebal: "45,5", tarifBundlePendek: 1500, tarifBundlePanjang: 0, maxTingkat: 8, berlakuMulai: "2026-12-01" };
+  assert.deepEqual(plain(master.validate(ok)), { idJenisKayu: 3, tebal: 45.5, tarifBundlePendek: 1500, tarifBundlePanjang: 0, maxTingkat: 8, berlakuMulai: "2026-12-01", enable: true });
   assert.equal(master.validate({ ...ok, enable: false }).enable, false);
+  assert.equal(master.validate({ ...ok, maxTingkat: undefined }).maxTingkat, null, "client lama: tanpa batas");
   const bad = [
     { idJenisKayu: "" },
     { tebal: 0 },
@@ -148,9 +160,13 @@ const KOSONG = { jenisBundle: null, tarif: null, upah: null, keterangan: null };
     { tarifBundlePanjang: "" },
     { berlakuMulai: "2026-02-30" },
     { berlakuMulai: "" },
+    { maxTingkat: 0 },
+    { maxTingkat: 1000 },
+    { maxTingkat: 2.5 },
+    { maxTingkat: "abc" },
   ];
   for (const b of bad) assert.throws(() => master.validate({ ...ok, ...b }), (e) => e.status === 400, JSON.stringify(b));
-  console.log("PASS validasi master: tebal, tarif, tanggal, jenis kayu");
+  console.log("PASS validasi master: tebal, tarif, max tingkat, tanggal, jenis kayu");
 }
 
 // Rute, izin, migrasi, dan pemanggilan di Label ST (bukan Lembar Telly).
@@ -170,6 +186,7 @@ const KOSONG = { jenisBundle: null, tarif: null, upah: null, keterangan: null };
   const ctrl = read("src/modules/label/st/label-st-controller.js");
   const upd = ctrl.slice(ctrl.indexOf("exports.updateLabel"), ctrl.indexOf("exports.deleteLabel"));
   assert.ok(upd.indexOf("parseJumlahTingkat") < upd.indexOf("labelStService.updateLabel("), "update: validasi sebelum menulis");
+  assert.ok(upd.indexOf("assertMaxTingkat") < upd.indexOf("labelStService.updateLabel("), "update: batas max sebelum menulis");
   assert.ok(upd.indexOf("hitungUlangUpahStick") > upd.indexOf("replaceBongkarSusun"), "update: hitung setelah detail tersimpan");
 
   const tally = read("src/modules/Lembar-tally-hasil-sawmill/lembar-tally-hasil-sawmill-service.js");
@@ -181,7 +198,10 @@ const KOSONG = { jenisBundle: null, tarif: null, upah: null, keterangan: null };
   assert.ok(mig.includes("UX_MstTarifUpahStick_Aktif"), "unik per jenis + tebal + tanggal");
   assert.ok(mig.includes("N'dbo.ST_h', N'UpahStick'") && !mig.includes("STSawmill_h"), "kolom di ST_h, bukan STSawmill_h");
   for (const c of ["MstTarifUpahStick", "JumlahTingkat", "JenisBundleStick", "TarifUpahStick", "UpahStick", "KeteranganUpahStick"]) assert.ok(mig.includes(c));
-  console.log("PASS rute, izin, migrasi ST_h, dan Label ST memanggil hitung upah");
+  const migMax = read("db/migrations/sql/V12__tarif_upah_stick_max_tingkat.sql");
+  assert.ok(migMax.includes("MaxTingkat") && migMax.includes("DEFAULT (999)"), "kolom max dengan bawaan 999");
+  assert.ok(migMax.includes("CHECK (MaxTingkat BETWEEN 1 AND 999)"), "batas 1-999");
+  console.log("PASS rute, izin, migrasi ST_h + MaxTingkat, dan Label ST memanggil hitung upah");
 }
 
 // Preview upah boleh untuk pemegang izin buat ATAU ubah label (form ubah juga memakai preview).

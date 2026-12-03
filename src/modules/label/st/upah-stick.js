@@ -123,6 +123,55 @@ function hitungUpah(analisa, tarifRow, jumlahTingkat, konteks = {}) {
   return res;
 }
 
+/** Pesan pelanggaran batas tingkat; null bila masih diizinkan. */
+function cekMaxTingkat(tarifRow, jumlahTingkat) {
+  const max = Number(tarifRow?.MaxTingkat);
+  if (jumlahTingkat == null || !Number.isInteger(max) || max < 1 ||
+      jumlahTingkat <= max) {
+    return null;
+  }
+  return `Jumlah Tingkat tidak boleh melebihi ${max}`;
+}
+
+function assertMaxTingkatRow(tarifRow, jumlahTingkat) {
+  const pesan = cekMaxTingkat(tarifRow, jumlahTingkat);
+  if (pesan) throw badReq(pesan);
+}
+
+/** Dipakai controller ubah label sebelum header dan detail ditulis. */
+async function assertMaxTingkat(data, jumlahTingkat) {
+  if (jumlahTingkat == null) return;
+  if (!(await siap(pool.request()))) return;
+  let sumber = data || {};
+  let analisa = analisaDetail(
+    sumber.details,
+    sumber.idUOMTblLebar,
+    sumber.idUOMPanjang,
+  );
+  if (!sumber.dateCreate || !Number(sumber.idJenisKayu) || !analisa.tebalMm) {
+    const noST = String(sumber.noST || "").trim();
+    if (!noST) return;
+    const h = await pool.request()
+      .input("no", sql.VarChar(50), noST)
+      .query(`SELECT DateCreate, IdJenisKayu, IdUOMTblLebar, IdUOMPanjang
+              FROM ST_h WHERE NoST = @no`);
+    const head = h.recordset[0];
+    if (!head) return;
+    const d = await pool.request()
+      .input("no", sql.VarChar(50), noST)
+      .query(`SELECT Tebal, Panjang, JmlhBatang FROM ST_d WHERE NoST = @no`);
+    analisa = analisaDetail(d.recordset, head.IdUOMTblLebar, head.IdUOMPanjang);
+    sumber = { idJenisKayu: head.IdJenisKayu, dateCreate: head.DateCreate };
+  }
+  const tarifRow = await cariTarif(
+    pool.request(),
+    Number(sumber.idJenisKayu),
+    analisa,
+    sumber.dateCreate,
+  );
+  assertMaxTingkatRow(tarifRow, jumlahTingkat);
+}
+
 // Skema V6 belum tentu sudah dimigrasi di semua DB; hasil positif di-cache.
 let skemaSiap = false;
 async function siap(request) {
@@ -148,7 +197,8 @@ async function cariTarif(request, idJenisKayu, analisa, tanggal) {
     .input("tgl", sql.Date, tgl)
     .query(`
       SELECT TOP 1 CAST(TarifBundlePendek AS FLOAT) AS TarifBundlePendek,
-                   CAST(TarifBundlePanjang AS FLOAT) AS TarifBundlePanjang
+                   CAST(TarifBundlePanjang AS FLOAT) AS TarifBundlePanjang,
+                   T.MaxTingkat
       FROM dbo.MstTarifUpahStick
       WHERE IdJenisKayu = @j AND [Enable] = 1
         AND Tebal = @tebal
@@ -171,13 +221,6 @@ async function simpanUpahStick(transaction, noST, jumlahTingkat) {
     return null;
   }
 
-  if (jumlahTingkat !== undefined) {
-    await new sql.Request(transaction)
-      .input("no", sql.VarChar(50), noST)
-      .input("t", sql.Int, jumlahTingkat)
-      .query(`UPDATE ST_h SET JumlahTingkat = @t WHERE NoST = @no`);
-  }
-
   const h = await new sql.Request(transaction).input("no", sql.VarChar(50), noST).query(`
     SELECT DateCreate, JumlahTingkat, IdJenisKayu, IdUOMTblLebar, IdUOMPanjang
     FROM ST_h WHERE NoST = @no
@@ -190,11 +233,20 @@ async function simpanUpahStick(transaction, noST, jumlahTingkat) {
   `);
   const analisa = analisaDetail(d.recordset, head.IdUOMTblLebar, head.IdUOMPanjang);
 
-  const tarifRow = head.JumlahTingkat
+  const tingkat = jumlahTingkat !== undefined ? jumlahTingkat : head.JumlahTingkat;
+  const tarifRow = tingkat
     ? await cariTarif(new sql.Request(transaction), head.IdJenisKayu, analisa, head.DateCreate || new Date())
     : null;
+  assertMaxTingkatRow(tarifRow, jumlahTingkat);
 
-  const hasil = hitungUpah(analisa, tarifRow, head.JumlahTingkat, {
+  if (jumlahTingkat !== undefined) {
+    await new sql.Request(transaction)
+      .input("no", sql.VarChar(50), noST)
+      .input("t", sql.Int, jumlahTingkat)
+      .query(`UPDATE ST_h SET JumlahTingkat = @t WHERE NoST = @no`);
+  }
+
+  const hasil = hitungUpah(analisa, tarifRow, tingkat, {
     idJenisKayu: head.IdJenisKayu,
     tanggal: head.DateCreate,
   });
@@ -210,7 +262,7 @@ async function simpanUpahStick(transaction, noST, jumlahTingkat) {
         UpahStick = @upah, KeteranganUpahStick = @ket
       WHERE NoST = @no
     `);
-  return { ...hasil, jumlahTingkat: head.JumlahTingkat, persenPanjang: analisa.persenPanjang };
+  return { ...hasil, jumlahTingkat: tingkat, persenPanjang: analisa.persenPanjang };
 }
 
 /** Hitung ulang dalam transaksi sendiri (alur ubah label yang menyimpan per bagian). */
@@ -234,6 +286,7 @@ async function previewUpah(data) {
   const analisa = analisaDetail(data?.details, data?.idUOMTblLebar, data?.idUOMPanjang);
   const dasar = {
     tingkat: jumlahTingkat,
+    maxTingkat: null,
     persenPanjang: analisa.persenPanjang,
     jenisBundle: analisa.jenisBundle,
   };
@@ -265,6 +318,7 @@ async function previewUpah(data) {
       idJenisKayu: idJenisKayu,
       tanggal: data.dateCreate,
     }),
+    maxTingkat: Number(tarifRow?.MaxTingkat) || null,
   };
 }
 
@@ -287,6 +341,9 @@ module.exports = {
   tanggalIso,
   analisaDetail,
   hitungUpah,
+  cekMaxTingkat,
+  assertMaxTingkatRow,
+  assertMaxTingkat,
   simpanUpahStick,
   hitungUlangUpahStick,
   previewUpah,

@@ -53,11 +53,21 @@ function validate(data) {
   if (!Number.isFinite(tarifBundlePanjang) || tarifBundlePanjang < 0) throw httpError(400, "Tarif bundle panjang harus diisi (minimal 0).");
   const berlakuMulai = toDate(data.berlakuMulai);
   if (!berlakuMulai) throw httpError(400, "Tanggal berlaku mulai harus diisi.");
+  let maxTingkat = null;
+  if (data.maxTingkat !== null &&
+      data.maxTingkat !== undefined &&
+      String(data.maxTingkat).trim() !== "") {
+    maxTingkat = Number(data.maxTingkat);
+    if (!Number.isInteger(maxTingkat) || maxTingkat < 1 || maxTingkat > 999) {
+      throw httpError(400, "Max tingkat harus bilangan bulat 1-999.");
+    }
+  }
   return {
     idJenisKayu,
     tebal,
     tarifBundlePendek,
     tarifBundlePanjang,
+    maxTingkat,
     berlakuMulai,
     enable: enabled(data.enable),
   };
@@ -113,6 +123,7 @@ function bind(r, v) {
     .input("tebal", sql.Decimal(10, 2), v.tebal)
     .input("pendek", sql.Decimal(18, 2), v.tarifBundlePendek)
     .input("panjang", sql.Decimal(18, 2), v.tarifBundlePanjang)
+    .input("max", sql.Int, v.maxTingkat)
     .input("tgl", sql.Date, v.berlakuMulai)
     .input("en", sql.Bit, v.enable ? 1 : 0);
 }
@@ -123,8 +134,9 @@ async function getAll() {
     SELECT T.IdTarifUpahStick, T.IdJenisKayu, J.Jenis,
            CAST(T.Tebal AS FLOAT) AS Tebal,
            CAST(T.TarifBundlePendek AS FLOAT) AS TarifBundlePendek,
-           CAST(T.TarifBundlePanjang AS FLOAT) AS TarifBundlePanjang,
-           CONVERT(VARCHAR(10), T.BerlakuMulai, 23) AS BerlakuMulai, T.[Enable]
+            CAST(T.TarifBundlePanjang AS FLOAT) AS TarifBundlePanjang,
+            T.MaxTingkat,
+            CONVERT(VARCHAR(10), T.BerlakuMulai, 23) AS BerlakuMulai, T.[Enable]
     FROM dbo.MstTarifUpahStick T
     LEFT JOIN dbo.MstJenisKayu J ON J.IdJenisKayu = T.IdJenisKayu
     ORDER BY J.Jenis ASC, T.Tebal ASC, T.BerlakuMulai DESC
@@ -148,9 +160,9 @@ async function create(data, user) {
     const jenis = await check(tx, v, 0);
     const r = await bind(new sql.Request(tx), v).query(`
       INSERT INTO dbo.MstTarifUpahStick
-        (IdJenisKayu, Tebal, TarifBundlePendek, TarifBundlePanjang, BerlakuMulai, [Enable])
+        (IdJenisKayu, Tebal, TarifBundlePendek, TarifBundlePanjang, MaxTingkat, BerlakuMulai, [Enable])
       OUTPUT INSERTED.IdTarifUpahStick
-      VALUES (@j, @tebal, @pendek, @panjang, @tgl, @en)
+      VALUES (@j, @tebal, @pendek, @panjang, ISNULL(@max, 999), @tgl, @en)
     `);
     const id = r.recordset[0].IdTarifUpahStick;
     await audit(tx, user, `Menyimpan Tarif Upah Stick ${label(v, jenis)} (Web)`);
@@ -168,6 +180,7 @@ async function update(idParam, data, user) {
       UPDATE dbo.MstTarifUpahStick
       SET IdJenisKayu = @j, Tebal = @tebal,
           TarifBundlePendek = @pendek, TarifBundlePanjang = @panjang,
+          MaxTingkat = ISNULL(@max, MaxTingkat),
           BerlakuMulai = @tgl, [Enable] = @en
       WHERE IdTarifUpahStick = @id
     `);
