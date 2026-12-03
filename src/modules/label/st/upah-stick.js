@@ -141,11 +141,14 @@ function assertMaxTingkatRow(tarifRow, jumlahTingkat) {
 /** Dipakai controller ubah label sebelum header dan detail ditulis. */
 async function assertMaxTingkat(data, jumlahTingkat) {
   if (jumlahTingkat == null) return;
+  const pool = await poolPromise;
   if (!(await siap(pool.request()))) return;
   let sumber = data || {};
+  // Form simpan label mengirim satuan tebal sebagai idUOMTebal; preview
+  // memakai idUOMTblLebar. Terima keduanya agar label inch tidak dihitung mm.
   let analisa = analisaDetail(
     sumber.details,
-    sumber.idUOMTblLebar,
+    sumber.idUOMTblLebar ?? sumber.idUOMTebal,
     sumber.idUOMPanjang,
   );
   if (!sumber.dateCreate || !Number(sumber.idJenisKayu) || !analisa.tebalMm) {
@@ -198,7 +201,7 @@ async function cariTarif(request, idJenisKayu, analisa, tanggal) {
     .query(`
       SELECT TOP 1 CAST(TarifBundlePendek AS FLOAT) AS TarifBundlePendek,
                    CAST(TarifBundlePanjang AS FLOAT) AS TarifBundlePanjang,
-                   T.MaxTingkat
+                   MaxTingkat
       FROM dbo.MstTarifUpahStick
       WHERE IdJenisKayu = @j AND [Enable] = 1
         AND Tebal = @tebal
