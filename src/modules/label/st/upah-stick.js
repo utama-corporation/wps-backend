@@ -50,8 +50,8 @@ function parseJumlahTingkat(data) {
   const v = data.jumlahTingkat;
   if (v === null || v === undefined || String(v).trim() === "") return null;
   const n = Number(String(v).trim());
-  if (!Number.isInteger(n) || n < 1 || n > MAX_TINGKAT) {
-    throw badReq(`Jumlah tingkat harus bilangan bulat 1-${MAX_TINGKAT}`);
+  if (!Number.isInteger(n) || n < 0 || n > MAX_TINGKAT) {
+    throw badReq(`Jumlah tingkat harus bilangan bulat 0-${MAX_TINGKAT}`);
   }
   return n;
 }
@@ -295,7 +295,9 @@ async function previewUpah(data) {
       ...dasar,
       tarif: null,
       upah: null,
-      keterangan: analisa.keterangan || "Jumlah tingkat belum diisi",
+      keterangan: jumlahTingkat === 0
+        ? "Jumlah tingkat 0 - tanpa upah"
+        : analisa.keterangan || "Jumlah tingkat belum diisi",
     };
   }
   const idJenisKayu = Number(data.idJenisKayu);

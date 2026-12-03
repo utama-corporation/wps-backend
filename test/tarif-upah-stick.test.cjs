@@ -91,6 +91,7 @@ const KOSONG = { jenisBundle: null, tarif: null, upah: null, keterangan: null };
   });
   // Label yang bukan label stick (tingkat kosong) tidak mendapat kolom hasil apa pun.
   assert.deepEqual(plain(upah.hitungUpah(panjang, tarif, null)), KOSONG);
+  assert.deepEqual(plain(upah.hitungUpah(panjang, tarif, 0)), KOSONG, "nol = tanpa upah");
   assert.deepEqual(plain(upah.hitungUpah(analisa([]), null, null)), KOSONG);
   const tanpaTarif = upah.hitungUpah(panjang, null, 3);
   assert.equal(tanpaTarif.keterangan, "Tarif belum diatur untuk tebal 44 mm");
@@ -128,10 +129,12 @@ const KOSONG = { jenisBundle: null, tarif: null, upah: null, keterangan: null };
   assert.equal(upah.parseJumlahTingkat({ jumlahTingkat: "" }), null);
   assert.equal(upah.parseJumlahTingkat({ jumlahTingkat: null }), null);
   assert.equal(upah.parseJumlahTingkat({ jumlahTingkat: "4" }), 4);
-  for (const bad of [0, -1, 2.5, "abc", 1000]) {
+  assert.equal(upah.parseJumlahTingkat({ jumlahTingkat: 0 }), 0, "nol diizinkan");
+  assert.equal(upah.parseJumlahTingkat({ jumlahTingkat: "0" }), 0);
+  for (const bad of [-1, 2.5, "abc", 1000]) {
     assert.throws(() => upah.parseJumlahTingkat({ jumlahTingkat: bad }), (e) => e.statusCode === 400);
   }
-  console.log("PASS jumlah tingkat: kosong, angka, ditolak bila tidak valid");
+  console.log("PASS jumlah tingkat: kosong, nol, angka, ditolak bila tidak valid");
 }
 
 // Batas tingkat berasal dari tarif yang berlaku; tarif lama tanpa kolom tetap lolos.
