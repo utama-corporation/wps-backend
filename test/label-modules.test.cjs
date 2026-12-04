@@ -26,7 +26,7 @@ function stHarness(kbGroupId=6,labelGroups={5:6,2:7}){
     return {recordset:[],rowsAffected:[1]};
   }}
   const db={sql:{Request,Transaction,VarChar:()=>{},Decimal:()=>{},Int:'int',Bit:'bit',Date:'date'},poolPromise:Promise.resolve({request:()=>new Request()})};
-  function load(file){const module={exports:{}};vm.runInNewContext(fs.readFileSync(root+file,'utf8'),{module,console,require:n=>n.includes('/db')?db:n.includes('print-limit')?{claimPrint:async()=>true,releasePrint:async()=>{}}:n.includes('upah-stick')?{parseJumlahTingkat:()=>undefined,assertMaxTingkat:async()=>null,simpanUpahStick:async()=>null,hitungUlangUpahStick:async()=>null,previewUpah:async()=>({tingkat:1,upah:999}),bacaUpahStick:async()=>({})}:{}});return module.exports;}
+  function load(file){const module={exports:{}};vm.runInNewContext(fs.readFileSync(root+file,'utf8'),{module,console,require:n=>n.includes('/db')?db:n.includes('print-limit')?{claimPrint:async()=>true,releasePrint:async()=>{}}:n.includes('upah-stick')?{parseJumlahTingkat:()=>undefined,parseUpahKru:()=>undefined,totalTingkat:()=>null,assertMaxTingkat:async()=>{},assertMaxTingkat:async()=>null,simpanUpahStick:async()=>null,hitungUlangUpahStick:async()=>null,previewUpah:async()=>({tingkat:1,upah:999}),bacaUpahStick:async()=>({})}:{}});return module.exports;}
   return {queries,transactions,load};
 }
 function upahHarness(tarifRow={TarifBundlePendek:1000,TarifBundlePanjang:1500}){
@@ -91,7 +91,7 @@ function upahHarness(tarifRow={TarifBundlePendek:1000,TarifBundlePanjang:1500}){
   assert(st.transactions.at(-1).committed);
   await assert.rejects(()=>stService.createLabel({idJenisKayu:null,noKayuBulat:'A.000001'}),e=>e.statusCode===400&&e.message.includes('Jenis kayu wajib diisi'));
   const controller={exports:{}};
-  vm.runInNewContext(fs.readFileSync(root+'src/modules/label/st/label-st-controller.js','utf8'),{exports:controller.exports,console,require:name=>name.includes('-service')?stService:name.includes('upah-stick')?{parseJumlahTingkat:()=>undefined,assertMaxTingkat:async()=>null,simpanUpahStick:async()=>null,hitungUlangUpahStick:async()=>null,previewUpah:async()=>({tingkat:1,upah:999}),bacaUpahStick:async()=>({})}:{}});
+  vm.runInNewContext(fs.readFileSync(root+'src/modules/label/st/label-st-controller.js','utf8'),{exports:controller.exports,console,require:name=>name.includes('-service')?stService:name.includes('upah-stick')?{parseJumlahTingkat:()=>undefined,parseUpahKru:()=>undefined,totalTingkat:()=>null,assertMaxTingkat:async()=>{},assertMaxTingkat:async()=>null,simpanUpahStick:async()=>null,hitungUlangUpahStick:async()=>null,previewUpah:async()=>({tingkat:1,upah:999}),bacaUpahStick:async()=>({})}:{}});
   let statusCode;
   await controller.exports.createLabel({body:{idJenisKayu:2,noKayuBulat:'A.000001'}},{status(code){statusCode=code;return this;},json(){return this;}});
   assert.equal(statusCode,400);

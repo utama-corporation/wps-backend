@@ -607,8 +607,8 @@ function toIsBagusKulit(value) {
 }
 
 async function createLabel(data) {
-  // Validasi jumlah tingkat sebelum apa pun ditulis.
-  const jumlahTingkat = upahStick.parseJumlahTingkat(data);
+  // Validasi kru stick (Stick By + Jumlah Tingkat) sebelum apa pun ditulis.
+  const upahKru = upahStick.parseUpahKru(data);
   // Penerimaan pembelian: PO dipilih per label (opsional), jenis kayu terkunci ke PO itu.
   let poLink = { noPO: null };
   if (data.noPenerimaanSTPembelian) {
@@ -740,7 +740,7 @@ async function createLabel(data) {
     }
 
     // Upah kru stick dari detail yang baru disimpan (satu transaksi).
-    await upahStick.simpanUpahStick(transaction, noST, jumlahTingkat);
+    await upahStick.simpanUpahStick(transaction, noST, upahKru);
 
     await transaction.commit();
     return { noST, noBongkarSusun: data.noBongkarSusun || null };

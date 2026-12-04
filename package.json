@@ -12,7 +12,8 @@
     "test:bongkar-susun-output": "node test/bongkar-susun-output.test.cjs",
     "test:tarif-upah-stick": "node test/tarif-upah-stick.test.cjs",
     "test:laporan-pengupahan": "node test/laporan-pengupahan.test.cjs",
-    "test:upah-stick-max-tingkat": "node test/upah-stick-max-tingkat.test.cjs"
+    "test:upah-stick-max-tingkat": "node test/upah-stick-max-tingkat.test.cjs",
+    "test:upah-stick-kru": "node test/upah-stick-kru.test.cjs"
   },
   "author": "",
   "license": "ISC",

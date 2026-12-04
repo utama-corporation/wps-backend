@@ -107,33 +107,70 @@ function grup(labels) {
   });
 }
 
+const KOLOM_LABEL = `
+        A.NoST,
+        CONVERT(VARCHAR(10), A.DateCreate, 23) AS Tanggal,
+        D.Tebal,
+        A.IdUOMTblLebar,
+        A.JenisBundleStick,
+        CAST(A.TarifUpahStick AS FLOAT) AS TarifUpahStick,
+        A.KeteranganUpahStick`;
+const DARI_LABEL = `
+      FROM ST_h A
+      LEFT JOIN (
+        SELECT NoST, MIN(Tebal) AS Tebal FROM ST_d GROUP BY NoST
+      ) D ON D.NoST = A.NoST`;
+const PERIODE = `A.DateCreate >= @awal AND A.DateCreate < DATEADD(DAY, 1, @akhir)`;
+
+/** Sebelum V13: satu baris per label, kru = Stick By label. */
+const QUERY_PER_LABEL = `
+      SELECT ${KOLOM_LABEL},
+        ISNULL(E.NamaStickBy, '-') AS NamaStickBy,
+        A.JumlahTingkat,
+        CAST(A.UpahStick AS FLOAT) AS UpahStick
+      ${DARI_LABEL}
+      LEFT JOIN MstStickBy E ON E.IdStickBy = A.IdStickBy
+      WHERE ${PERIODE} AND A.JumlahTingkat IS NOT NULL
+      ORDER BY ISNULL(E.NamaStickBy, '-'), A.DateCreate, D.Tebal, A.NoST`;
+
+/**
+ * V13: satu baris per kru per label (tingkat & upah milik kru itu, bundle &
+ * tarif milik label). Label bertingkat tanpa baris kru (data lama tanpa
+ * Stick By) tetap ikut dari ST_h agar tidak hilang dari rangkuman.
+ */
+const QUERY_PER_KRU = `
+      SELECT * FROM (
+        SELECT ${KOLOM_LABEL},
+          ISNULL(E.NamaStickBy, '-') AS NamaStickBy,
+          K.JumlahTingkat,
+          CAST(K.UpahStick AS FLOAT) AS UpahStick
+        ${DARI_LABEL}
+        INNER JOIN dbo.ST_UpahStickKru K ON K.NoST = A.NoST
+        LEFT JOIN MstStickBy E ON E.IdStickBy = K.IdStickBy
+        WHERE ${PERIODE}
+        UNION ALL
+        SELECT ${KOLOM_LABEL},
+          ISNULL(E.NamaStickBy, '-') AS NamaStickBy,
+          A.JumlahTingkat,
+          CAST(A.UpahStick AS FLOAT) AS UpahStick
+        ${DARI_LABEL}
+        LEFT JOIN MstStickBy E ON E.IdStickBy = A.IdStickBy
+        WHERE ${PERIODE} AND A.JumlahTingkat IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM dbo.ST_UpahStickKru K WHERE K.NoST = A.NoST)
+      ) X
+      ORDER BY NamaStickBy, Tanggal, Tebal, NoST`;
+
 async function getLaporan(awal, akhir) {
   const pool = await poolPromise;
+  const adaTabelKru =
+    (await pool.request().query(
+      `SELECT CASE WHEN OBJECT_ID(N'dbo.ST_UpahStickKru', N'U') IS NOT NULL THEN 1 ELSE 0 END AS ok`,
+    )).recordset[0]?.ok === 1;
   const result = await pool
     .request()
     .input("awal", sql.Date, awal)
     .input("akhir", sql.Date, akhir)
-    .query(`
-      SELECT
-        A.NoST,
-        CONVERT(VARCHAR(10), A.DateCreate, 23) AS Tanggal,
-        ISNULL(E.NamaStickBy, '-') AS NamaStickBy,
-        D.Tebal,
-        A.IdUOMTblLebar,
-        A.JumlahTingkat,
-        A.JenisBundleStick,
-        CAST(A.TarifUpahStick AS FLOAT) AS TarifUpahStick,
-        CAST(A.UpahStick AS FLOAT) AS UpahStick,
-        A.KeteranganUpahStick
-      FROM ST_h A
-      LEFT JOIN MstStickBy E ON E.IdStickBy = A.IdStickBy
-      LEFT JOIN (
-        SELECT NoST, MIN(Tebal) AS Tebal FROM ST_d GROUP BY NoST
-      ) D ON D.NoST = A.NoST
-      WHERE A.DateCreate >= @awal AND A.DateCreate < DATEADD(DAY, 1, @akhir)
-        AND A.JumlahTingkat IS NOT NULL
-      ORDER BY ISNULL(E.NamaStickBy, '-'), A.DateCreate, D.Tebal, A.NoST
-    `);
+    .query(adaTabelKru ? QUERY_PER_KRU : QUERY_PER_LABEL);
   const rows = (result.recordset || []).map((row, i) => baris(row, i + 1));
   return {
     awal,
@@ -144,6 +181,7 @@ async function getLaporan(awal, akhir) {
 }
 
 module.exports = {
+  QUERY_PER_KRU,
   UOM_INCH,
   tebalMm,
   baris,

@@ -69,9 +69,19 @@ const laporanReport = require(path.join(modul, "laporan-pengupahan-report.js"));
     assert.equal(out.awal, "2026-11-01");
     assert.equal(out.akhir, "2026-11-30");
     assert.deepEqual(params.map((p) => p[0]), ["awal", "akhir"]);
-    assert.match(queries[0], /A\.DateCreate >= @awal AND A\.DateCreate < DATEADD\(DAY, 1, @akhir\)/);
-    assert.match(queries[0], /A\.JumlahTingkat IS NOT NULL/);
-    assert.match(queries[0], /LEFT JOIN MstStickBy/);
+    // Query laporan (setelah cek tabel kru). Tiruan DB tidak punya tabel kru -> per label.
+    const qLaporan = queries.find((q) => q.includes("FROM ST_h A"));
+    assert.ok(queries[0].includes("OBJECT_ID(N'dbo.ST_UpahStickKru'"), "cek tabel kru dulu");
+    assert.ok(qLaporan.includes("A.DateCreate >= @awal AND A.DateCreate < DATEADD(DAY, 1, @akhir)"));
+    assert.ok(qLaporan.includes("A.JumlahTingkat IS NOT NULL"));
+    assert.ok(qLaporan.includes("LEFT JOIN MstStickBy"));
+    assert.ok(!qLaporan.includes("ST_UpahStickKru"), "tanpa V13 pakai query per label");
+    // Dengan V13: baris per kru dari ST_UpahStickKru + label lama tanpa kru dari ST_h.
+    const kruSql = require(path.join(modul, "laporan-pengupahan-service.js")).QUERY_PER_KRU;
+    assert.ok(kruSql.includes("INNER JOIN dbo.ST_UpahStickKru K ON K.NoST = A.NoST"));
+    assert.ok(kruSql.includes("LEFT JOIN MstStickBy E ON E.IdStickBy = K.IdStickBy"), "nama kru dari baris kru");
+    assert.ok(kruSql.includes("K.JumlahTingkat") && kruSql.includes("K.UpahStick"), "tingkat & upah milik kru");
+    assert.ok(kruSql.includes("NOT EXISTS (SELECT 1 FROM dbo.ST_UpahStickKru K WHERE K.NoST = A.NoST)"), "label lama tidak hilang");
 
     // Header group = Stick By; baris = tanggal + tebal (label sama tanggal & tebal digabung).
     assert.deepEqual(out.groups.map((g) => g.nama), ["Stick Lima", "Stick Satu"]);

@@ -142,9 +142,12 @@ exports.updateLabel = async (req, res) => {
         .json({ success: false, message: "nost wajib diisi" });
     }
 
-    // Validasi jumlah tingkat juga SEBELUM ada yang ditulis.
-    const jumlahTingkat = upahStick.parseJumlahTingkat(req.body);
-    await upahStick.assertMaxTingkat({ ...req.body, noST }, jumlahTingkat);
+    // Validasi kru stick & batas tingkat (total semua kru) SEBELUM ada yang ditulis.
+    const upahKru = upahStick.parseUpahKru(req.body);
+    await upahStick.assertMaxTingkat(
+      { ...req.body, noST },
+      upahKru === undefined ? undefined : upahStick.totalTingkat(upahKru),
+    );
 
     // Cek kunci PO SEBELUM ada yang ditulis (header & detail disimpan terpisah).
     const poLink = await poLock.assertLabelSesuaiPO({
@@ -171,7 +174,7 @@ exports.updateLabel = async (req, res) => {
     await labelStService.replaceBongkarSusun(noST, req.body.noBongkarSusun || null);
 
     // Upah kru stick dihitung ulang dari header & detail yang baru disimpan.
-    await upahStick.hitungUlangUpahStick(noST, jumlahTingkat);
+    await upahStick.hitungUlangUpahStick(noST, upahKru);
 
     return res.status(200).json({
       success: true,

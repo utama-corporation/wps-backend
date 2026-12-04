@@ -57,6 +57,48 @@ function parseJumlahTingkat(data) {
 }
 
 /**
+ * Daftar kru stick dari client (migrasi V13, satu label bisa beberapa kru):
+ *   upahKru: [{ idStickBy, jumlahTingkat }]  -> dipakai apa adanya ([] = kosongkan)
+ *   tanpa upahKru tapi ada jumlahTingkat (tablet lama) -> satu kru = idStickBy label
+ *   keduanya tidak dikirim -> undefined (biarkan data kru yang ada)
+ */
+function parseUpahKru(data) {
+  if (data && Object.prototype.hasOwnProperty.call(data, "upahKru")) {
+    const list = data.upahKru;
+    if (list === null) return [];
+    if (!Array.isArray(list)) throw badReq("Daftar kru stick tidak valid");
+    const seen = new Set();
+    return list.map((row, i) => {
+      const idStickBy = Number(row?.idStickBy);
+      if (!Number.isInteger(idStickBy) || idStickBy <= 0) {
+        throw badReq(`Kru stick baris ${i + 1}: Stick By wajib dipilih`);
+      }
+      if (seen.has(idStickBy)) throw badReq(`Kru stick baris ${i + 1}: Stick By tidak boleh dobel`);
+      seen.add(idStickBy);
+      const jumlahTingkat = parseJumlahTingkat({ jumlahTingkat: row?.jumlahTingkat });
+      if (jumlahTingkat === null || jumlahTingkat === undefined) {
+        throw badReq(`Kru stick baris ${i + 1}: Jumlah tingkat wajib diisi`);
+      }
+      return { idStickBy, jumlahTingkat };
+    });
+  }
+  const tingkat = parseJumlahTingkat(data);
+  if (tingkat === undefined) return undefined;
+  if (tingkat === null) return [];
+  const idStickBy = Number(data.idStickBy);
+  if (!Number.isInteger(idStickBy) || idStickBy <= 0) {
+    throw badReq("Pilih Stick By untuk Jumlah Tingkat");
+  }
+  return [{ idStickBy, jumlahTingkat: tingkat }];
+}
+
+/** Total tingkat semua kru; null bila tidak ada kru. */
+function totalTingkat(kru) {
+  if (!Array.isArray(kru) || !kru.length) return null;
+  return kru.reduce((t, k) => t + (Number(k.jumlahTingkat) || 0), 0);
+}
+
+/**
  * Jenis bundle & tebal tunggal dari detail label.
  * rows: { Tebal, Panjang, JmlhBatang }; satuan dari header label.
  */
@@ -175,6 +217,17 @@ async function assertMaxTingkat(data, jumlahTingkat) {
   assertMaxTingkatRow(tarifRow, jumlahTingkat);
 }
 
+// Tabel kru (V13) belum tentu ada di semua DB; hasil positif di-cache.
+let kruSiap = false;
+async function siapKru(request) {
+  if (kruSiap) return true;
+  const r = await request.query(`
+    SELECT CASE WHEN OBJECT_ID(N'dbo.ST_UpahStickKru', N'U') IS NOT NULL THEN 1 ELSE 0 END AS ok
+  `);
+  kruSiap = r.recordset[0]?.ok === 1;
+  return kruSiap;
+}
+
 // Skema V6 belum tentu sudah dimigrasi di semua DB; hasil positif di-cache.
 let skemaSiap = false;
 async function siap(request) {
@@ -212,48 +265,101 @@ async function cariTarif(request, idJenisKayu, analisa, tanggal) {
 }
 
 /**
- * Simpan JumlahTingkat (bila dikirim) lalu hitung ulang upah stick label,
- * di dalam `transaction`. Dilewati bila skema V6 belum ada, kecuali client
- * mengirim jumlah tingkat (agar tidak hilang tanpa kabar).
+ * Simpan daftar kru (bila dikirim) lalu hitung ulang upah stick label, di
+ * dalam `transaction`. Tarif & jenis bundle PER LABEL; upah tiap kru =
+ * tarif x tingkat kru; ST_h menyimpan total tingkat & total upah.
+ *   kru === undefined -> pakai kru yang tersimpan (hitung ulang saja)
+ *   kru === []        -> label tanpa upah stick (kru dihapus)
+ * Dilewati bila skema V6 belum ada, kecuali client mengirim kru.
+ * Tanpa tabel kru (V13): hanya satu kru yang bisa disimpan (ke ST_h).
  */
-async function simpanUpahStick(transaction, noST, jumlahTingkat) {
-  if (!(await siap(new sql.Request(transaction)))) {
-    if (jumlahTingkat !== undefined && jumlahTingkat !== null) {
+async function simpanUpahStick(transaction, noST, kru) {
+  const req = () => new sql.Request(transaction);
+  if (!(await siap(req()))) {
+    if (kru && kru.length) {
       throw badReq("Fitur jumlah tingkat belum aktif di database (migrasi V6 belum dijalankan)");
     }
     return null;
   }
+  const pakaiTabelKru = await siapKru(req());
+  if (kru && kru.length > 1 && !pakaiTabelKru) {
+    throw badReq("Lebih dari satu kru stick belum aktif di database (migrasi V13 belum dijalankan)");
+  }
 
-  const h = await new sql.Request(transaction).input("no", sql.VarChar(50), noST).query(`
-    SELECT DateCreate, JumlahTingkat, IdJenisKayu, IdUOMTblLebar, IdUOMPanjang
+  const h = await req().input("no", sql.VarChar(50), noST).query(`
+    SELECT DateCreate, JumlahTingkat, IdJenisKayu, IdUOMTblLebar, IdUOMPanjang, IdStickBy
     FROM ST_h WHERE NoST = @no
   `);
   const head = h.recordset[0];
   if (!head) return null;
 
-  const d = await new sql.Request(transaction).input("no", sql.VarChar(50), noST).query(`
+  const d = await req().input("no", sql.VarChar(50), noST).query(`
     SELECT Tebal, Panjang, JmlhBatang FROM ST_d WHERE NoST = @no
   `);
   const analisa = analisaDetail(d.recordset, head.IdUOMTblLebar, head.IdUOMPanjang);
 
-  const tingkat = jumlahTingkat !== undefined ? jumlahTingkat : head.JumlahTingkat;
-  const tarifRow = tingkat
-    ? await cariTarif(new sql.Request(transaction), head.IdJenisKayu, analisa, head.DateCreate || new Date())
-    : null;
-  assertMaxTingkatRow(tarifRow, jumlahTingkat);
+  // Kru yang berlaku: kiriman client, atau yang tersimpan.
+  let daftar = kru;
+  if (daftar === undefined) {
+    if (pakaiTabelKru) {
+      const r = await req().input("no", sql.VarChar(50), noST).query(`
+        SELECT IdStickBy AS idStickBy, JumlahTingkat AS jumlahTingkat
+        FROM dbo.ST_UpahStickKru WHERE NoST = @no ORDER BY NoUrut
+      `);
+      daftar = r.recordset;
+    }
+    // Label lama tanpa baris kru: satu kru dari ST_h.
+    if ((!daftar || !daftar.length) && head.JumlahTingkat != null) {
+      daftar = [{ idStickBy: head.IdStickBy, jumlahTingkat: head.JumlahTingkat }];
+    }
+  }
+  const total = totalTingkat(daftar);
 
-  if (jumlahTingkat !== undefined) {
-    await new sql.Request(transaction)
+  const tarifRow = total
+    ? await cariTarif(req(), head.IdJenisKayu, analisa, head.DateCreate || new Date())
+    : null;
+  // Batas tingkat berlaku untuk TOTAL semua kru, dan hanya saat kru diubah.
+  if (kru !== undefined) assertMaxTingkatRow(tarifRow, total);
+
+  if (kru !== undefined) {
+    if (pakaiTabelKru) {
+      await req().input("no", sql.VarChar(50), noST)
+        .query(`DELETE FROM dbo.ST_UpahStickKru WHERE NoST = @no`);
+      for (let i = 0; i < kru.length; i++) {
+        await req()
+          .input("no", sql.VarChar(50), noST)
+          .input("urut", sql.Int, i + 1)
+          .input("kru", sql.Int, kru[i].idStickBy)
+          .input("t", sql.Int, kru[i].jumlahTingkat)
+          .query(`
+            INSERT INTO dbo.ST_UpahStickKru (NoST, NoUrut, IdStickBy, JumlahTingkat)
+            VALUES (@no, @urut, @kru, @t)
+          `);
+      }
+    }
+    await req()
       .input("no", sql.VarChar(50), noST)
-      .input("t", sql.Int, jumlahTingkat)
+      .input("t", sql.Int, total)
       .query(`UPDATE ST_h SET JumlahTingkat = @t WHERE NoST = @no`);
   }
 
-  const hasil = hitungUpah(analisa, tarifRow, tingkat, {
+  const hasil = hitungUpah(analisa, tarifRow, total, {
     idJenisKayu: head.IdJenisKayu,
     tanggal: head.DateCreate,
   });
-  await new sql.Request(transaction)
+  if (pakaiTabelKru) {
+    // Upah tiap kru = tarif label x tingkat kru (NULL bila tarif belum ada).
+    await req()
+      .input("no", sql.VarChar(50), noST)
+      .input("tarif", sql.Decimal(18, 2), hasil.tarif)
+      .query(`
+        UPDATE dbo.ST_UpahStickKru
+        SET UpahStick = CASE WHEN @tarif IS NULL THEN NULL
+                             ELSE CAST(@tarif * JumlahTingkat AS DECIMAL(18, 2)) END
+        WHERE NoST = @no
+      `);
+  }
+  await req()
     .input("no", sql.VarChar(50), noST)
     .input("jenis", sql.VarChar(10), hasil.jenisBundle)
     .input("tarif", sql.Decimal(18, 2), hasil.tarif)
@@ -265,16 +371,25 @@ async function simpanUpahStick(transaction, noST, jumlahTingkat) {
         UpahStick = @upah, KeteranganUpahStick = @ket
       WHERE NoST = @no
     `);
-  return { ...hasil, jumlahTingkat: tingkat, persenPanjang: analisa.persenPanjang };
+  return {
+    ...hasil,
+    jumlahTingkat: total,
+    kru: (daftar || []).map((k) => ({
+      idStickBy: k.idStickBy,
+      jumlahTingkat: k.jumlahTingkat,
+      upah: hasil.tarif == null ? null : round(hasil.tarif * k.jumlahTingkat, 2),
+    })),
+    persenPanjang: analisa.persenPanjang,
+  };
 }
 
 /** Hitung ulang dalam transaksi sendiri (alur ubah label yang menyimpan per bagian). */
-async function hitungUlangUpahStick(noST, jumlahTingkat) {
+async function hitungUlangUpahStick(noST, kru) {
   const pool = await poolPromise;
   const transaction = new sql.Transaction(pool);
   await transaction.begin();
   try {
-    const out = await simpanUpahStick(transaction, noST, jumlahTingkat);
+    const out = await simpanUpahStick(transaction, noST, kru);
     await transaction.commit();
     return out;
   } catch (err) {
@@ -283,24 +398,40 @@ async function hitungUlangUpahStick(noST, jumlahTingkat) {
   }
 }
 
-/** Hitung upah untuk form create tanpa menyimpan apa pun. */
+/** Hitung upah untuk form buat/ubah label tanpa menyimpan apa pun. */
 async function previewUpah(data) {
-  const jumlahTingkat = parseJumlahTingkat(data);
-  const analisa = analisaDetail(data?.details, data?.idUOMTblLebar, data?.idUOMPanjang);
+  // Preview tidak menulis apa pun: tablet lama boleh mengirim jumlahTingkat
+  // tanpa Stick By (Stick By baru diwajibkan saat simpan).
+  let kru;
+  if (data && Object.prototype.hasOwnProperty.call(data, "upahKru")) {
+    kru = parseUpahKru(data);
+  } else {
+    const t = parseJumlahTingkat(data);
+    kru = t === null || t === undefined
+      ? []
+      : [{ idStickBy: Number(data.idStickBy) || null, jumlahTingkat: t }];
+  }
+  const total = totalTingkat(kru);
+  const analisa = analisaDetail(
+    data?.details,
+    data?.idUOMTblLebar ?? data?.idUOMTebal,
+    data?.idUOMPanjang,
+  );
   const dasar = {
-    tingkat: jumlahTingkat,
+    tingkat: total,
     maxTingkat: null,
     persenPanjang: analisa.persenPanjang,
     jenisBundle: analisa.jenisBundle,
+    kru: kru.map((k) => ({ ...k, upah: null })),
   };
-  if (!jumlahTingkat) {
+  if (!total) {
     return {
       ...dasar,
       tarif: null,
       upah: null,
-      keterangan: jumlahTingkat === 0
+      keterangan: total === 0
         ? "Jumlah tingkat 0 - tanpa upah"
-        : analisa.keterangan || "Jumlah tingkat belum diisi",
+        : analisa.keterangan || "Kru stick belum diisi",
     };
   }
   const idJenisKayu = Number(data.idJenisKayu);
@@ -317,17 +448,22 @@ async function previewUpah(data) {
     };
   }
   const tarifRow = await cariTarif(pool.request(), idJenisKayu, analisa, data.dateCreate);
+  const hasil = hitungUpah(analisa, tarifRow, total, {
+    idJenisKayu: idJenisKayu,
+    tanggal: data.dateCreate,
+  });
   return {
     ...dasar,
-    ...hitungUpah(analisa, tarifRow, jumlahTingkat, {
-      idJenisKayu: idJenisKayu,
-      tanggal: data.dateCreate,
-    }),
+    ...hasil,
+    kru: kru.map((k) => ({
+      ...k,
+      upah: hasil.tarif == null ? null : round(hasil.tarif * k.jumlahTingkat, 2),
+    })),
     maxTingkat: Number(tarifRow?.MaxTingkat) || null,
   };
 }
 
-/** Kolom upah stick untuk detail label; objek kosong bila skema V6 belum ada. */
+/** Kolom upah stick + daftar kru untuk detail label; {} bila skema V6 belum ada. */
 async function bacaUpahStick(noST) {
   const pool = await poolPromise;
   if (!(await siap(pool.request()))) return {};
@@ -338,11 +474,25 @@ async function bacaUpahStick(noST) {
            KeteranganUpahStick
     FROM ST_h WHERE NoST = @no
   `);
-  return r.recordset[0] || {};
+  const out = r.recordset[0] || {};
+  if (await siapKru(pool.request())) {
+    const k = await pool.request().input("no", sql.VarChar(50), noST).query(`
+      SELECT k.NoUrut, k.IdStickBy, s.NamaStickBy, k.JumlahTingkat,
+             CAST(k.UpahStick AS FLOAT) AS UpahStick
+      FROM dbo.ST_UpahStickKru k
+      LEFT JOIN MstStickBy s ON s.IdStickBy = k.IdStickBy
+      WHERE k.NoST = @no
+      ORDER BY k.NoUrut
+    `);
+    out.UpahKru = k.recordset;
+  }
+  return out;
 }
 
 module.exports = {
   parseJumlahTingkat,
+  parseUpahKru,
+  totalTingkat,
   tanggalIso,
   analisaDetail,
   hitungUpah,
