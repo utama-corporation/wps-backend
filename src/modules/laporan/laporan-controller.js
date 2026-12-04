@@ -270,6 +270,15 @@ const PDF_REPORTS = {
     path: "/sawn-timber/pembelian-st-timeline-ton/pdf",
     params: ["start_date", "end_date"],
   },
+  "pembelian-st-timeline-harian": {
+    path: "/sawn-timber/pembelian-st-timeline-harian-ton/pdf",
+    params: ["start_date", "end_date"],
+  },
+  // Dibuat di backend ini (bukan report microservice): data dari SP_LapOutstandingPOSawnTimber.
+  "outstanding-po-st": {
+    local: (query, printedBy) => require("./outstanding-po-st-report").generate(query, printedBy),
+    params: ["tanggal"],
+  },
   "rambung-mc1-mc2": {
     path: "/sawn-timber/st-rambung-mc1-mc2-detail/pdf",
     params: [],
@@ -627,6 +636,22 @@ exports.getPdf = async (req, res) => {
         message: "Forbidden: insufficient permission",
         required: khusus || (slug ? `laporan:${slug}:read` : "laporan:read"),
       });
+    }
+
+    // Laporan lokal: PDF dibuat di sini, tanpa memanggil report microservice.
+    if (spec.local) {
+      try {
+        const pdfLokal = await spec.local(req.query, req.username);
+        res.set({
+          "Content-Type": "application/pdf",
+          "Content-Disposition": `inline; filename="laporan-${req.params.kode}.pdf"`,
+          "Content-Length": pdfLokal.length,
+        });
+        return res.end(pdfLokal);
+      } catch (e) {
+        console.error("Error laporan lokal:", e);
+        return res.status(e.statusCode || 500).json({ success: false, message: e.message || "Gagal membuat laporan" });
+      }
     }
 
     const qs = new URLSearchParams();

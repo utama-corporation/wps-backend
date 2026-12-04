@@ -617,6 +617,7 @@ async function createLabel(data) {
       noPO: data.noPO,
       idJenisKayu: data.idJenisKayu,
       idUOMTebal: data.idUOMTebal,
+      dateCreate: data.dateCreate,
       details: data.details || [],
     });
   }

@@ -155,6 +155,7 @@ exports.updateLabel = async (req, res) => {
       noPO: req.body.noPO,
       idJenisKayu: req.body.idJenisKayu,
       idUOMTebal: req.body.idUOMTebal,
+      dateCreate: req.body.dateCreate,
       details: Array.isArray(req.body.details) ? req.body.details : undefined,
     });
 

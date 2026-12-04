@@ -6,6 +6,19 @@
  * Kolom ukuran dihapus (informasi ukuran PO lama hilang).
  * Aman dijalankan ulang. Setelah ini WAJIB jalankan ulang R__tr_Audit_POSupplierST_d. */
 
+/* Prasyarat: V3-V5 harus sudah jalan (tabel PO + kolom jenis kayu per baris). */
+IF OBJECT_ID(N'dbo.POSupplierST_d', N'U') IS NULL
+BEGIN
+  RAISERROR(N'V10 dilewati: tabel POSupplierST_d belum ada. Jalankan V3-V5 dulu.', 16, 1);
+  SET NOEXEC ON;
+END
+ELSE IF COL_LENGTH(N'dbo.POSupplierST_d', N'Tebal') IS NOT NULL AND COL_LENGTH(N'dbo.POSupplierST_d', N'IdJenisKayu') IS NULL
+BEGIN
+  RAISERROR(N'V10 dilewati: V5 (jenis kayu per baris) belum dijalankan. Jalankan V5 dulu.', 16, 1);
+  SET NOEXEC ON;
+END
+GO
+
 /* Trigger lama membaca kolom yang akan dihapus: lepas dulu, dibuat lagi oleh R__. */
 IF OBJECT_ID(N'dbo.tr_Audit_POSupplierST_d', N'TR') IS NOT NULL
   DROP TRIGGER dbo.tr_Audit_POSupplierST_d;
@@ -70,4 +83,7 @@ IF NOT EXISTS (
   WHERE name = N'UX_POSupplierST_d_Jenis' AND object_id = OBJECT_ID(N'dbo.POSupplierST_d')
 )
   CREATE UNIQUE INDEX UX_POSupplierST_d_Jenis ON dbo.POSupplierST_d (NoPO, IdJenisKayu);
+GO
+
+SET NOEXEC OFF;
 GO

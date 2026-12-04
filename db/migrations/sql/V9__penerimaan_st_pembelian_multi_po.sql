@@ -4,6 +4,20 @@
  * Data lama (PenerimaanSTPembelian_h.NoPO) dipindahkan, lalu kolom lamanya dihapus.
  * Aman dijalankan ulang. Setelah ini jalankan ulang R__tr_Audit_PenerimaanSTPembelian_PO/_d. */
 
+/* Penjaga: V11 (PO di label) menggantikan model ini. Menjalankan V9 SETELAH V11 akan membuat ulang
+ * tabel penghubung kosong + FK gabungan yang menolak semua label ber-PO, jadi dilewati. */
+IF EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_PenerimaanSTPembelian_d_POSupplier')
+BEGIN
+  PRINT N'V9 dilewati: V11 (PO di label) sudah dijalankan.';
+  SET NOEXEC ON;
+END
+ELSE IF OBJECT_ID(N'dbo.POSupplierST_h', N'U') IS NULL OR OBJECT_ID(N'dbo.PenerimaanSTPembelian_d', N'U') IS NULL
+BEGIN
+  RAISERROR(N'V9 dilewati: tabel POSupplierST_h / PenerimaanSTPembelian_d belum ada. Jalankan V3-V5 dulu.', 16, 1);
+  SET NOEXEC ON;
+END
+GO
+
 IF OBJECT_ID(N'dbo.PenerimaanSTPembelian_PO', N'U') IS NULL
 BEGIN
   CREATE TABLE dbo.PenerimaanSTPembelian_PO (
@@ -77,4 +91,7 @@ GO
 
 IF COL_LENGTH(N'dbo.PenerimaanSTPembelian_h', N'NoPO') IS NOT NULL
   ALTER TABLE dbo.PenerimaanSTPembelian_h DROP COLUMN NoPO;
+GO
+
+SET NOEXEC OFF;
 GO
