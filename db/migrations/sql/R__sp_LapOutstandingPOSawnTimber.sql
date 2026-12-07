@@ -1,5 +1,6 @@
 /* Laporan Outstanding PO Sawn Timber per tanggal.
  * Menampilkan baris PO (per jenis kayu) yang masih punya sisa pada @Tanggal.
+ * Kiriman dibagi ke PO oleh dbo.SP_AlokasiKirimPOSawnTimber (satu sumber kebenaran).
  * Pemakaian:
  *   EXEC dbo.SP_LapOutstandingPOSawnTimber @Tanggal = '2026-11-30';
  *   EXEC dbo.SP_LapOutstandingPOSawnTimber;            -- hari ini
@@ -11,24 +12,29 @@ BEGIN
   SET NOCOUNT ON;
 
   IF @Tanggal IS NULL SET @Tanggal = CAST(GETDATE() AS date);
+  DECLARE @Kemarin date = DATEADD(DAY, -1, @Tanggal);
 
-  ;WITH Realisasi AS (
-    SELECT A.NoPO, B.IdJenisKayu,
-           SUM(CASE WHEN B.DateCreate = @Tanggal THEN x.STTon ELSE 0 END) AS TonHariIni,
-           SUM(x.STTon)      AS TonTotal,
-           MAX(B.DateCreate) AS KirimTerakhir
-    FROM dbo.PenerimaanSTPembelian_d A
-    INNER JOIN dbo.ST_h B ON B.NoST = A.NoST
-    INNER JOIN dbo.ST_d C ON C.NoST = A.NoST
-    CROSS APPLY (SELECT CASE
-          WHEN B.IdUOMTblLebar = 1 AND B.IdUOMPanjang = 4 THEN
-            ROUND((C.Tebal * C.Lebar * C.Panjang * C.JmlhBatang * 215.2542 / 100000) / 10000, 4, 1)
-          WHEN B.IdUOMTblLebar = 3 AND B.IdUOMPanjang = 4 THEN
-            ROUND((C.Tebal * C.Lebar * C.Panjang * C.JmlhBatang / 7200.8 * 10000) / 10000, 4, 1)
-        END AS STTon) x
-    WHERE A.NoPO IS NOT NULL
-      AND B.DateCreate <= @Tanggal
-    GROUP BY A.NoPO, B.IdJenisKayu
+  CREATE TABLE #Alok    (NoPenerimaanST varchar(13), NoPO varchar(13) NULL, IdJenisKayu int, TonKirim decimal(18,4));
+  CREATE TABLE #Kemarin (NoPenerimaanST varchar(13), NoPO varchar(13) NULL, IdJenisKayu int, TonKirim decimal(18,4));
+  INSERT #Alok    EXEC dbo.SP_AlokasiKirimPOSawnTimber @Tanggal = @Tanggal;
+  INSERT #Kemarin EXEC dbo.SP_AlokasiKirimPOSawnTimber @Tanggal = @Kemarin;
+
+  ;WITH Total AS (
+    SELECT NoPO, IdJenisKayu, SUM(TonKirim) AS TonTotal
+    FROM #Alok WHERE NoPO IS NOT NULL GROUP BY NoPO, IdJenisKayu
+  ),
+  KemarinTotal AS (
+    SELECT NoPO, IdJenisKayu, SUM(TonKirim) AS TonKemarin
+    FROM #Kemarin WHERE NoPO IS NOT NULL GROUP BY NoPO, IdJenisKayu
+  ),
+  Terakhir AS (
+    -- tanggal label terakhir pada penerimaan yang ikut mengisi PO + jenis kayu itu
+    SELECT a.NoPO, a.IdJenisKayu, MAX(B.DateCreate) AS KirimTerakhir
+    FROM #Alok a
+    INNER JOIN dbo.PenerimaanSTPembelian_d A2 ON A2.NoPenerimaanST = a.NoPenerimaanST
+    INNER JOIN dbo.ST_h B ON B.NoST = A2.NoST AND B.IdJenisKayu = a.IdJenisKayu
+    WHERE a.NoPO IS NOT NULL AND B.DateCreate <= @Tanggal
+    GROUP BY a.NoPO, a.IdJenisKayu
   )
   SELECT s.NmSupplier                                     AS Supplier,
          h.NoPO,
@@ -36,18 +42,20 @@ BEGIN
          h.TglKirim,
          k.Jenis                                          AS JenisKayu,
          CAST(d.Ton AS decimal(18,4))                     AS TargetTon,
-         CAST(ISNULL(r.TonHariIni, 0) AS decimal(18,4))   AS TerkirimHariIni,
-         CAST(ISNULL(r.TonTotal, 0) AS decimal(18,4))     AS TotalTerkirim,
-         CAST(d.Ton - ISNULL(r.TonTotal, 0) AS decimal(18,4))       AS OutstandingTon,
-         CAST(ISNULL(r.TonTotal, 0) / NULLIF(d.Ton, 0) * 100 AS decimal(18,1)) AS Persen,
-         r.KirimTerakhir
+         CAST(ISNULL(t.TonTotal, 0) - ISNULL(kt.TonKemarin, 0) AS decimal(18,4)) AS TerkirimHariIni,
+         CAST(ISNULL(t.TonTotal, 0) AS decimal(18,4))     AS TotalTerkirim,
+         CAST(d.Ton - ISNULL(t.TonTotal, 0) AS decimal(18,4))       AS OutstandingTon,
+         CAST(ISNULL(t.TonTotal, 0) / NULLIF(d.Ton, 0) * 100 AS decimal(18,1)) AS Persen,
+         tk.KirimTerakhir
   FROM dbo.POSupplierST_h h
   INNER JOIN dbo.POSupplierST_d d ON d.NoPO = h.NoPO
-  LEFT JOIN Realisasi r           ON r.NoPO = d.NoPO AND r.IdJenisKayu = d.IdJenisKayu
-  LEFT JOIN dbo.MstSupplier  s    ON s.IdSupplier  = h.IdSupplier
-  LEFT JOIN dbo.MstJenisKayu k    ON k.IdJenisKayu = d.IdJenisKayu
+  LEFT JOIN Total        t  ON t.NoPO  = d.NoPO AND t.IdJenisKayu  = d.IdJenisKayu
+  LEFT JOIN KemarinTotal kt ON kt.NoPO = d.NoPO AND kt.IdJenisKayu = d.IdJenisKayu
+  LEFT JOIN Terakhir     tk ON tk.NoPO = d.NoPO AND tk.IdJenisKayu = d.IdJenisKayu
+  LEFT JOIN dbo.MstSupplier  s ON s.IdSupplier  = h.IdSupplier
+  LEFT JOIN dbo.MstJenisKayu k ON k.IdJenisKayu = d.IdJenisKayu
   WHERE h.TglPO <= @Tanggal
     AND (h.IsClosed = 0 OR h.TglClose >= DATEADD(DAY, 1, @Tanggal))   -- masih terbuka pada @Tanggal
-    AND d.Ton > ISNULL(r.TonTotal, 0)                                 -- masih ada sisa
+    AND d.Ton > ISNULL(t.TonTotal, 0)                                 -- masih ada sisa
   ORDER BY s.NmSupplier, h.TglPO, h.NoPO, k.Jenis;
 END

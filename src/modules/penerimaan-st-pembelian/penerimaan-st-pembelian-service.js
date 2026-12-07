@@ -3,6 +3,7 @@ const { sql, poolPromise } = require("../../core/config/db");
 const HEADER = "PenerimaanSTPembelian_h";
 const LABEL = "PenerimaanSTPembelian_d";
 const REJECT = "PenerimaanSTPembelian_Reject";
+const PO_LINK = "PenerimaanSTPembelian_PO";
 
 const httpError = (statusCode, message) => Object.assign(new Error(message), { statusCode });
 
@@ -28,11 +29,12 @@ const SELECT_HEADER = `
     p.NoPenerimaanST, p.TglLaporan, p.TglMasuk, p.IdSupplier, s.NmSupplier AS Supplier,
     p.NoTruk, p.NoPlat, p.Suket, p.TonSJ, p.Note, p.IsKering,
     p.IdTanah, t.NamaTanah AS SuratTanah,
-    -- PO dipilih per label (bukan di penerimaan): daftar ini turunan dari label.
+    -- PO dipilih di penerimaan (boleh lebih dari satu), disimpan di tabel penghubung.
     STUFF((
-      SELECT ', ' + t.NoPO
-      FROM (SELECT DISTINCT x.NoPO FROM ${LABEL} x WHERE x.NoPenerimaanST = p.NoPenerimaanST AND x.NoPO IS NOT NULL) t
-      ORDER BY t.NoPO
+      SELECT ', ' + rp.NoPO
+      FROM ${PO_LINK} rp
+      WHERE rp.NoPenerimaanST = p.NoPenerimaanST
+      ORDER BY rp.NoPO
       FOR XML PATH(''), TYPE
     ).value('.', 'nvarchar(max)'), 1, 2, '') AS NoPOList
   FROM ${HEADER} p
@@ -48,7 +50,7 @@ async function getAll({ search } = {}) {
   if (keyword) {
     req.input("kw", sql.VarChar(100), `%${keyword}%`);
     where = `WHERE p.NoPenerimaanST LIKE @kw OR s.NmSupplier LIKE @kw OR p.NoPlat LIKE @kw OR p.NoTruk LIKE @kw
-      OR EXISTS (SELECT 1 FROM ${LABEL} x WHERE x.NoPenerimaanST = p.NoPenerimaanST AND x.NoPO LIKE @kw)`;
+      OR EXISTS (SELECT 1 FROM ${PO_LINK} x WHERE x.NoPenerimaanST = p.NoPenerimaanST AND x.NoPO LIKE @kw)`;
   }
   const result = await req.query(`${SELECT_HEADER} ${where} ORDER BY p.NoPenerimaanST DESC`);
   return result.recordset;
@@ -65,18 +67,46 @@ async function getByNo(no) {
   return row;
 }
 
-/** PO yang dipakai label penerimaan ini + jumlah labelnya. */
+/** PO yang dipilih penerimaan ini. */
 async function getPOLinks(no) {
   const pool = await poolPromise;
   const r = await pool.request().input("no", sql.VarChar(50), no).query(`
-    SELECT x.NoPO, po.IsClosed, COUNT(1) AS JmlLabel
-    FROM ${LABEL} x
-    INNER JOIN POSupplierST_h po ON po.NoPO = x.NoPO
-    WHERE x.NoPenerimaanST = @no
-    GROUP BY x.NoPO, po.IsClosed
-    ORDER BY x.NoPO
+    SELECT rp.NoPO, po.IsClosed
+    FROM ${PO_LINK} rp
+    INNER JOIN POSupplierST_h po ON po.NoPO = rp.NoPO
+    WHERE rp.NoPenerimaanST = @no
+    ORDER BY rp.NoPO
   `);
   return r.recordset;
+}
+
+/** `noPOList` (array) atau `noPO` (string, kompatibel lama) -> daftar nomor PO unik, urut. */
+function normalizePOList(d) {
+  const raw = Array.isArray(d.noPOList) ? d.noPOList : d.noPO ? [d.noPO] : [];
+  const list = raw.map((x) => String(x ?? "").trim()).filter(Boolean);
+  if (new Set(list).size !== list.length) throw httpError(400, "No PO tidak boleh dobel");
+  return [...list].sort();
+}
+
+/** Validasi + kunci PO terpilih (urut nomor agar tidak deadlock). */
+async function lockPOList(tx, list, idSupplier, linked = []) {
+  const { assertPOUsable } = require("../po-supplier-st/po-supplier-st-service");
+  for (const noPO of list) await assertPOUsable(tx, noPO, idSupplier, linked.includes(noPO));
+}
+
+async function syncPOLinks(tx, no, list, linked = []) {
+  for (const noPO of linked.filter((x) => !list.includes(x))) {
+    await new sql.Request(tx)
+      .input("no", sql.VarChar(13), no)
+      .input("po", sql.VarChar(13), noPO)
+      .query(`DELETE FROM ${PO_LINK} WHERE NoPenerimaanST = @no AND NoPO = @po`);
+  }
+  for (const noPO of list.filter((x) => !linked.includes(x))) {
+    await new sql.Request(tx)
+      .input("no", sql.VarChar(13), no)
+      .input("po", sql.VarChar(13), noPO)
+      .query(`INSERT INTO ${PO_LINK} (NoPenerimaanST, NoPO) VALUES (@no, @po)`);
+  }
 }
 
 async function getSuppliers() {
@@ -163,10 +193,12 @@ function validateHeader(d) {
 
 async function create(data) {
   validateHeader(data);
+  const poList = normalizePOList(data);
   const pool = await poolPromise;
   const transaction = new sql.Transaction(pool);
   await transaction.begin();
   try {
+    await lockPOList(transaction, poList, data.idSupplier);
     const noPenerimaanST = await nextNo(transaction);
     const req = new sql.Request(transaction);
     req.input("no", sql.VarChar(50), noPenerimaanST);
@@ -177,6 +209,7 @@ async function create(data) {
       VALUES
         (@no, @tglLaporan, @tglMasuk, @idSupplier, @idTanah, @noTruk, @noPlat, @suket, @tonSJ, @note, @isKering)
     `);
+    await syncPOLinks(transaction, noPenerimaanST, poList);
     await transaction.commit();
     return { noPenerimaanST };
   } catch (err) {
@@ -189,24 +222,34 @@ async function update(no, data) {
   validateHeader(data);
   const existing = await getByNo(no);
   if (!existing) throw httpError(404, "Penerimaan ST tidak ditemukan");
-  // PO label terikat ke supplier penerimaan: supplier tidak boleh diganti selama ada label ber-PO.
-  if (Number(existing.IdSupplier) !== Number(data.idSupplier) && existing.PO.length > 0) {
-    throw httpError(
-      409,
-      `Supplier tidak bisa diganti karena ada label yang memakai PO (${existing.PO.map((p) => p.NoPO).join(", ")})`,
-    );
+  // PO harus milik supplier penerimaan: mengganti supplier berarti PO lama harus dilepas (dicek di lockPOList).
+  const poList = Array.isArray(data.noPOList) || data.noPO !== undefined ? normalizePOList(data) : null;
+  const linked = existing.PO.map((p) => p.NoPO);
+  const wanted = poList ?? linked;
+  if (poList === null && Number(existing.IdSupplier) !== Number(data.idSupplier) && linked.length > 0) {
+    throw httpError(409, `Supplier tidak bisa diganti karena penerimaan memakai PO (${linked.join(", ")})`);
   }
   const pool = await poolPromise;
-  const req = pool.request();
-  req.input("no", sql.VarChar(50), no);
-  bindHeader(req, data);
-  await req.query(`
-    UPDATE ${HEADER}
-    SET TglLaporan = @tglLaporan, TglMasuk = @tglMasuk, IdSupplier = @idSupplier, IdTanah = @idTanah,
-        NoTruk = @noTruk, NoPlat = @noPlat, Suket = @suket, TonSJ = @tonSJ, Note = @note, IsKering = @isKering
-    WHERE NoPenerimaanST = @no
-  `);
-  return { noPenerimaanST: no };
+  const transaction = new sql.Transaction(pool);
+  await transaction.begin();
+  try {
+    await lockPOList(transaction, wanted, data.idSupplier, linked);
+    const req = new sql.Request(transaction);
+    req.input("no", sql.VarChar(50), no);
+    bindHeader(req, data);
+    await req.query(`
+      UPDATE ${HEADER}
+      SET TglLaporan = @tglLaporan, TglMasuk = @tglMasuk, IdSupplier = @idSupplier, IdTanah = @idTanah,
+          NoTruk = @noTruk, NoPlat = @noPlat, Suket = @suket, TonSJ = @tonSJ, Note = @note, IsKering = @isKering
+      WHERE NoPenerimaanST = @no
+    `);
+    await syncPOLinks(transaction, no, wanted, linked);
+    await transaction.commit();
+    return { noPenerimaanST: no };
+  } catch (err) {
+    await transaction.rollback();
+    throw err;
+  }
 }
 
 async function remove(no) {

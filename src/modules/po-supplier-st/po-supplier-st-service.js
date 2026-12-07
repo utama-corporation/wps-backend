@@ -4,7 +4,7 @@ const HEADER = "POSupplierST_h";
 const DETAIL = "POSupplierST_d";
 const RECEIPT = "PenerimaanSTPembelian_h";
 const RECEIPT_LABEL = "PenerimaanSTPembelian_d";
-const { hitungTon } = require("../penerimaan-st-pembelian/penerimaan-st-pembelian-service");
+const RECEIPT_PO = "PenerimaanSTPembelian_PO";
 
 const httpError = (statusCode, message) => Object.assign(new Error(message), { statusCode });
 const round4 = (n) => Math.round(n * 10000) / 10000;
@@ -34,8 +34,8 @@ const request = (tx) => new sql.Request(tx);
  * ==========================================================*/
 
 /**
- * Hitung realisasi per baris PO (per jenis kayu) dalam TON dari rincian label ST.
- * Ton tiap baris ST_d memakai hitungTon (dibulatkan turun 4 desimal, paritas tablet).
+ * Hitung realisasi per baris PO (per jenis kayu) dalam TON.
+ * `items` = hasil alokasi otomatis (SP_AlokasiKirimPOSawnTimber) untuk PO ini: [{ IdJenisKayu, JenisKayu?, Ton }].
  * Jenis kayu yang tidak ada di PO masuk `outside`.
  */
 function computeRealisasi(lines, items) {
@@ -43,7 +43,7 @@ function computeRealisasi(lines, items) {
   const outsideMap = new Map();
 
   for (const item of items) {
-    const ton = hitungTon(item.Tebal, item.Lebar, item.Panjang, item.JmlhBatang, item.IdUOMTblLebar);
+    const ton = Number(item.Ton) || 0;
     const line = result.find((l) => Number(l.IdJenisKayu) === Number(item.IdJenisKayu));
     if (line) {
       line.RealTon += ton;
@@ -84,30 +84,31 @@ async function getLines(no) {
   return r.recordset;
 }
 
-/** Rincian ukuran label ST yang PO efektifnya = PO ini (reject tidak ikut). */
+/**
+ * Kiriman PO ini = hasil alokasi otomatis (satu sumber: SP_AlokasiKirimPOSawnTimber):
+ * Ton kiriman penerimaan dibagi per jenis kayu, PO terlama dulu.
+ */
 async function getDeliveredItems(no) {
   const pool = await poolPromise;
-  const r = await pool.request().input("no", sql.VarChar(13), no).query(`
-    SELECT pd.NoPenerimaanST, h.NoST, h.IdJenisKayu, k.Jenis AS JenisKayu,
-           h.IdUOMTblLebar, d.Tebal, d.Lebar, d.Panjang, d.JmlhBatang
-    FROM ${RECEIPT_LABEL} pd
-    INNER JOIN ST_h h ON h.NoST = pd.NoST
-    INNER JOIN ST_d d ON d.NoST = h.NoST
-    LEFT JOIN MstJenisKayu k ON k.IdJenisKayu = h.IdJenisKayu
-    WHERE pd.NoPO = @no
-  `);
-  return r.recordset;
+  const r = await pool.request().execute("dbo.SP_AlokasiKirimPOSawnTimber");
+  const perJenis = new Map();
+  for (const x of r.recordset) {
+    if (x.NoPO !== no) continue;
+    const key = Number(x.IdJenisKayu);
+    perJenis.set(key, (perJenis.get(key) || 0) + (Number(x.TonKirim) || 0));
+  }
+  return [...perJenis.entries()].map(([IdJenisKayu, Ton]) => ({ IdJenisKayu, Ton }));
 }
 
-/** Penerimaan yang punya label ber-PO ini + jumlah labelnya. */
+/** Penerimaan yang memilih PO ini + jumlah labelnya. */
 async function getReceipts(no) {
   const pool = await poolPromise;
   const r = await pool.request().input("no", sql.VarChar(13), no).query(`
-    SELECT p.NoPenerimaanST, p.TglMasuk, p.NoPlat, p.NoTruk, COUNT(1) AS JmlLabel
-    FROM ${RECEIPT_LABEL} x
-    INNER JOIN ${RECEIPT} p ON p.NoPenerimaanST = x.NoPenerimaanST
-    WHERE x.NoPO = @no
-    GROUP BY p.NoPenerimaanST, p.TglMasuk, p.NoPlat, p.NoTruk
+    SELECT p.NoPenerimaanST, p.TglMasuk, p.NoPlat, p.NoTruk,
+           (SELECT COUNT(1) FROM ${RECEIPT_LABEL} x WHERE x.NoPenerimaanST = p.NoPenerimaanST) AS JmlLabel
+    FROM ${RECEIPT_PO} rp
+    INNER JOIN ${RECEIPT} p ON p.NoPenerimaanST = rp.NoPenerimaanST
+    WHERE rp.NoPO = @no
     ORDER BY p.NoPenerimaanST
   `);
   return r.recordset;
@@ -127,7 +128,7 @@ const SELECT_HEADER = `
            FOR XML PATH(''), TYPE
          ).value('.', 'nvarchar(max)'), 1, 2, '') AS JenisKayu,
          h.IsClosed, h.TglClose,
-         (SELECT COUNT(DISTINCT x.NoPenerimaanST) FROM ${RECEIPT_LABEL} x WHERE x.NoPO = h.NoPO) AS JmlPenerimaan
+         (SELECT COUNT(1) FROM ${RECEIPT_PO} x WHERE x.NoPO = h.NoPO) AS JmlPenerimaan
   FROM ${HEADER} h
   LEFT JOIN MstSupplier s ON s.IdSupplier = h.IdSupplier
 `;
@@ -258,17 +259,17 @@ async function lockPO(tx, no) {
   return r.recordset[0];
 }
 
-/** Jumlah label ST yang memakai PO ini. */
+/** Jumlah penerimaan ST yang memilih PO ini. */
 async function countReceipts(tx, no) {
   const r = await request(tx)
     .input("no", sql.VarChar(13), no)
-    .query(`SELECT COUNT(1) AS n FROM ${RECEIPT_LABEL} WHERE NoPO = @no`);
+    .query(`SELECT COUNT(1) AS n FROM ${RECEIPT_PO} WHERE NoPO = @no`);
   return r.recordset[0].n;
 }
 
 /**
- * Pastikan PO boleh dipilih untuk sebuah label (mengunci baris PO).
- * PO Closed hanya boleh bila label itu memang sudah memakainya (alreadyLinked).
+ * Pastikan PO boleh dipilih untuk sebuah penerimaan (mengunci baris PO).
+ * PO Closed hanya boleh bila penerimaan itu memang sudah memakainya (alreadyLinked).
  */
 async function assertPOUsable(tx, noPO, idSupplier, alreadyLinked = false) {
   if (!noPO) return;
@@ -346,7 +347,7 @@ async function update(no, data) {
     if (po.IsClosed) throw httpError(409, "PO sudah ditutup. Buka kembali sebelum diubah.");
     if (Number(po.IdSupplier) !== Number(data.idSupplier)) {
       if ((await countReceipts(tx, no)) > 0) {
-        throw httpError(409, "Supplier tidak bisa diganti karena PO sudah dipakai label ST");
+        throw httpError(409, "Supplier tidak bisa diganti karena PO sudah dipakai penerimaan ST");
       }
       await assertSupplierAktif(tx, data.idSupplier);
     }
@@ -370,7 +371,7 @@ async function remove(no) {
     await lockPO(tx, no);
     const n = await countReceipts(tx, no);
     if (n > 0) {
-      throw httpError(409, `PO ${no} sudah dipakai ${n} label ST. Gunakan Tutup PO.`);
+      throw httpError(409, `PO ${no} sudah dipakai ${n} penerimaan ST. Gunakan Tutup PO.`);
     }
     for (const table of [DETAIL, HEADER]) {
       await request(tx).input("no", sql.VarChar(13), no).query(`DELETE FROM ${table} WHERE NoPO = @no`);

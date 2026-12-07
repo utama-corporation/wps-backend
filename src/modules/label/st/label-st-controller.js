@@ -150,9 +150,8 @@ exports.updateLabel = async (req, res) => {
     );
 
     // Cek kunci PO SEBELUM ada yang ditulis (header & detail disimpan terpisah).
-    const poLink = await poLock.assertLabelSesuaiPO({
+    await poLock.assertLabelSesuaiPO({
       noST,
-      noPO: req.body.noPO,
       idJenisKayu: req.body.idJenisKayu,
       idUOMTebal: req.body.idUOMTebal,
       dateCreate: req.body.dateCreate,
@@ -164,7 +163,6 @@ exports.updateLabel = async (req, res) => {
     if (req.body.details && Array.isArray(req.body.details)) {
       await labelStService.updateDetail(noST, req.body.details);
     }
-    await labelStService.updateLabelPO(noST, poLink.noPO);
 
     if (req.body.sticks && Array.isArray(req.body.sticks)) {
       await labelStService.updateStick(noST, req.body.sticks);
