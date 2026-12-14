@@ -8,5 +8,6 @@ const router = express.Router();
 router.use(verifyToken, attachPermissions);
 
 router.get("/", ctrl.home);
+router.get("/stok", ctrl.stok);
 
 module.exports = router;
