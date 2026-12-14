@@ -30,6 +30,7 @@ const masterOperatorRoutes = require("./modules/master-operator/master-operator-
 const masterOrgTellyRoutes = require("./modules/master-org-telly/master-org-telly-routes");
 const cariKoordinatRoutes = require("./modules/cari-koordinat/cari-koordinat-routes");
 const stockOpnameWebRoutes = require("./modules/stock-opname-web/stock-opname-web-routes");
+const stickPatahRoutes = require("./modules/stick-patah/stick-patah-routes");
 const tutupTransaksiRoutes = require("./modules/tutup-transaksi/tutup-transaksi-routes");
 const myWorkRoutes = require("./modules/my-work/my-work-routes");
 const favoritRoutes = require("./modules/favorit/favorit-routes");
@@ -161,6 +162,7 @@ app.use("/api/master/operator", masterOperatorRoutes);
 app.use("/api/master/org-telly", masterOrgTellyRoutes);
 app.use("/api/operasional/cari-koordinat", cariKoordinatRoutes);
 app.use("/api/operasional/stock-opname", stockOpnameWebRoutes);
+app.use("/api/operasional/stick-patah", stickPatahRoutes);
 app.use("/api/tutup-transaksi", tutupTransaksiRoutes);
 app.use("/api/my-work", myWorkRoutes);
 app.use("/api/favorit", favoritRoutes);

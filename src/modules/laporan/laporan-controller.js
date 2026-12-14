@@ -279,6 +279,17 @@ const PDF_REPORTS = {
     local: (query, printedBy) => require("./outstanding-po-st-report").generate(query, printedBy),
     params: ["tanggal"],
   },
+  // SO Stick Patah (modul stick-patah): tabel divisi x warna + foto; rangkuman per tahun.
+  "so-stick-patah": {
+    local: (query, printedBy) =>
+      require("../stick-patah/stick-patah-report").generateSo({ no: query.no, tanggal: query.tanggal }, printedBy),
+    params: ["tanggal"],
+  },
+  "rangkuman-stick-patah": {
+    local: (query, printedBy) =>
+      require("../stick-patah/stick-patah-report").generateRangkuman({ year: query.year }, printedBy),
+    params: ["year"],
+  },
   "rambung-mc1-mc2": {
     path: "/sawn-timber/st-rambung-mc1-mc2-detail/pdf",
     params: [],

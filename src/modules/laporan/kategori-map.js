@@ -69,6 +69,8 @@ module.exports = {
   "opname-kb": "kb",
   "output-s4s-grade": "s4s",
   "outstanding-po-st": "st",
+  "so-stick-patah": "st",
+  "rangkuman-stick-patah": "st",
   "pembelian-st-supplier": "st",
   "pembelian-st-timeline": "st",
   "pembelian-st-timeline-harian": "st",
