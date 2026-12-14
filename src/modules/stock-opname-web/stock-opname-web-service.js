@@ -669,7 +669,7 @@ async function kbRemove(noso, noKb) {
 const racipanKey = (jenis, tebal, lebar, panjang) =>
   `${clean(jenis)}|${Number(tebal)}|${Number(lebar)}|${Number(panjang)}`;
 
-// Daftar baris racipan milik SO ini; baseline (Akhir m3 + AkhirJlhBtg batang) dibekukan saat SO dibuat.
+// Daftar baris racipan milik SO ini; baseline (Akhir ton + AkhirJlhBtg batang) dibekukan saat SO dibuat.
 async function racipanItems(noso, q) {
   const header = await getHeader(noso);
   const { page, pageSize, offset } = paging(q);

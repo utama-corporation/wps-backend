@@ -30,8 +30,8 @@ function fmtDim(v) {
   return String(parseFloat(n.toFixed(4)));
 }
 
-/** m³ -> tanpa trailing zero, kosong bila nol; negatif tetap tampil. */
-function fmtM3(v) {
+/** Ton -> tanpa trailing zero, kosong bila nol; negatif tetap tampil. */
+function fmtTon(v) {
   if (v === null || v === undefined || v === "") return "";
   const n = Number(v);
   if (!Number.isFinite(n)) return "";
@@ -55,7 +55,7 @@ function buildHtml({ noSO, tanggal, rows }) {
             <td class="n">${fmtDim(r.Tebal)}</td>
             <td class="n">${fmtDim(r.Lebar)}</td>
             <td class="n">${fmtDim(r.Panjang)}</td>
-            <td class="n">${fmtM3(r.Akhir)}</td>
+            <td class="n">${fmtTon(r.Akhir)}</td>
             <td class="n">${fmtBtg(r.AkhirJlhBtg)}</td>
             <td class="n">${fmtBtg(r.QtyFisik)}</td>
             <td class="n">${fmtBtg(r.Selisih)}</td>
@@ -64,7 +64,7 @@ function buildHtml({ noSO, tanggal, rows }) {
     )
     .join("\n");
 
-  const totM3 = rows.reduce((s, r) => s + (Number(r.Akhir) || 0), 0);
+  const totTon = rows.reduce((s, r) => s + (Number(r.Akhir) || 0), 0);
   const totSistem = rows.reduce((s, r) => s + (Number(r.AkhirJlhBtg) || 0), 0);
   const totStok = rows.reduce((s, r) => s + (Number(r.QtyFisik) || 0), 0);
   const totSelisih = rows.reduce((s, r) => {
@@ -110,7 +110,7 @@ function buildHtml({ noSO, tanggal, rows }) {
         <th style="width:7%">Tebal (mm)</th>
         <th style="width:7%">Lebar (mm)</th>
         <th style="width:7%">Panjang (ft)</th>
-        <th style="width:10%">Akhir (m&sup3;)</th>
+        <th style="width:10%">Akhir (Ton)</th>
         <th style="width:8%">Sistem (Btg)</th>
         <th style="width:9%">Stok Sekarang (Btg)</th>
         <th style="width:8%">Selisih (Btg)</th>
@@ -121,7 +121,7 @@ function buildHtml({ noSO, tanggal, rows }) {
 ${body}
       <tr class="tot">
         <td colspan="5">Total (${rows.length} baris)</td>
-        <td class="n">${fmtM3(totM3)}</td>
+        <td class="n">${fmtTon(totTon)}</td>
         <td class="n">${fmtBtg(totSistem)}</td>
         <td class="n">${fmtBtg(totStok)}</td>
         <td class="n">${fmtBtg(totSelisih)}</td>
