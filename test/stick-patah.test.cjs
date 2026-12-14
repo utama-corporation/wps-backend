@@ -159,6 +159,14 @@ const report = require(path.join(root, "src/modules/stick-patah/stick-patah-repo
     console.log("PASS laporan SO: keterangan, total, escape");
   }
 
+  // Watermark: jam WIB walau server berjalan di UTC.
+  {
+    const { waktu } = require(path.join(root, "src/modules/stick-patah/stick-patah-upload.js"))._test;
+    assert.equal(waktu(new Date("2026-12-14T03:05:00Z")), "14/12/2026 10:05");
+    assert.equal(waktu(new Date("2026-12-14T17:30:00Z")), "15/12/2026 00:30", "lewat tengah malam WIB");
+    console.log("PASS watermark: jam WIB");
+  }
+
   // Route: izin per aksi; laporan terdaftar di kategori ST.
   {
     const src = require("fs").readFileSync(path.join(root, "src/modules/stick-patah/stick-patah-routes.js"), "utf8");

@@ -10,9 +10,20 @@ const { MAX_FOTO_PER_DIVISI } = require("./stick-patah-config");
 const xmlEsc = (s) =>
   String(s || "").replace(/[<>&'"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;" })[c]);
 
-const pad = (n) => String(n).padStart(2, "0");
-const waktu = (d) =>
-  `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+/** dd/MM/yyyy HH:mm dalam WIB, tidak bergantung zona waktu server (Docker = UTC). */
+const WIB = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Jakarta",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+function waktu(d) {
+  const p = Object.fromEntries(WIB.formatToParts(d).map((x) => [x.type, x.value]));
+  return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}`;
+}
 
 /** Watermark kanan bawah: nomor SO, divisi, waktu ambil, pengguna. */
 function watermarkSvg(w, h, lines) {
@@ -98,4 +109,4 @@ async function saveFoto(req, res) {
   }
 }
 
-module.exports = { receiveFoto, saveFoto };
+module.exports = { receiveFoto, saveFoto, _test: { waktu } };
