@@ -1,0 +1,160 @@
+// Tes panel ringkasan Dashboard tablet v2 (tanpa database).
+const Module = require("module");
+const path = require("path");
+const assert = require("node:assert/strict");
+
+const root = path.resolve(__dirname, "..");
+const queries = [];
+let failOn = null;
+
+class Request {
+  input() {
+    return this;
+  }
+  async query(q) {
+    queries.push(q);
+    if (failOn && q.includes(failOn)) throw new Error("boom");
+    if (q.includes("FROM MstSPK_h WHERE")) {
+      return {
+        recordsets: [
+          [{ aktif: 7 }],
+          [{ noSpk: "2026-43", tanggal: "2026-06-10", buyer: "DHB", isExport: true, tujuan: "BELGIUM", shipmentPlan: null }],
+        ],
+      };
+    }
+    if (q.includes("CREATE TABLE #R")) {
+      const rows = [{ jenis: "ST RACIP JABON ", ton: 8.13141, batang: 390 }];
+      return { recordsets: [rows], recordset: rows };
+    }
+    if (q.includes("FROM StockOpname_h")) {
+      return {
+        recordset: [
+          { NoSO: "Q.000271", Tgl: "2026-12-11", IsRacipan: true, IsKB: false },
+          { NoSO: "Q.000266", Tgl: "2026-12-03", IsS4S: true, IsFJ: 1, IsBJ: true, IsKB: null },
+        ],
+      };
+    }
+    if (q.includes("FROM dbo.BJJual_h")) {
+      return {
+        recordset: [
+          { buyer: "SS", isExport: true, vol: 10 },
+          { buyer: "DT", isExport: true, vol: 20 },
+          { buyer: null, isExport: null, vol: 1 },
+        ],
+      };
+    }
+    if (q.includes("FROM dbo.Penjualan_h")) {
+      return {
+        recordset: [
+          { buyer: "AGAM", isExport: false, unit: "ton", vol: 2 },
+          { buyer: "AGAM", isExport: false, unit: "m3", vol: 0.5 },
+          { buyer: "GSU", isExport: false, unit: "m3", vol: 0 },
+        ],
+      };
+    }
+    return { recordset: [] };
+  }
+}
+
+const fakeDb = { sql: { VarChar: () => "VarChar" }, poolPromise: Promise.resolve({ request: () => new Request() }) };
+const fakeSawmill = {
+  saldoKb: async () => [
+    { jenis: "PULAI", saldoAwal: 3, ut: 4 },
+    { jenis: "JABON", saldoAwal: 2, ut: 1 },
+    { jenis: "AFKIR", saldoAwal: 0, ut: 0 },
+  ],
+  kd: async () => [
+    { ruang: "KD 01", nilai: "RB-44", totalHari: 15 },
+    { ruang: "KD 02", nilai: ">JB-25", totalHari: 1 },
+    { ruang: "KD 03", nilai: "", totalHari: 9 },
+  ],
+};
+
+const load = Module._load;
+Module._load = function (req, ...rest) {
+  if (/config\/db(\.js)?$/.test(req)) return fakeDb;
+  if (req.endsWith("dashboard-sawmill-service")) return fakeSawmill;
+  return load.call(this, req, ...rest);
+};
+const svc = require(path.join(root, "src/modules/dashboard-home/dashboard-panel-service.js"));
+console.error = () => {};
+
+(async () => {
+  // Izin: tanpa izin apa pun tidak ada panel yang dihitung.
+  {
+    svc.clearCache();
+    queries.length = 0;
+    const r = await svc.getPanels({ permissions: new Set(), range: 7, today: new Date(2026, 11, 15) });
+    assert.deepEqual(Object.keys(r).sort(), ["from", "generated_at", "range_days", "to", "today"]);
+    assert.equal(queries.length, 0);
+    assert.equal(r.from, "2026-12-08");
+    assert.equal(r.to, "2026-12-14");
+    const op = svc.needs(new Set(["penjualan_bj:read"]));
+    assert.deepEqual(
+      Object.keys(op).filter((k) => op[k]),
+      ["penjualanBj"],
+    );
+    console.log("PASS izin: panel hanya untuk yang berizin");
+  }
+
+  // Semua panel: bentuk data.
+  {
+    svc.clearCache();
+    const r = await svc.getPanels({ permissions: new Set(["*"]), range: 30, today: new Date(2026, 11, 15) });
+    assert.deepEqual(r.kbJenis.data, {
+      total: 5,
+      items: [
+        { jenis: "PULAI", ton: 3, umurTunggu: 4 },
+        { jenis: "JABON", ton: 2, umurTunggu: 1 },
+      ],
+    });
+    assert.deepEqual(r.racip.data, { total: 8.1314, items: [{ jenis: "ST RACIP JABON", ton: 8.1314, batang: 390 }] });
+    assert.equal(r.kd.data.aktif, 2);
+    assert.deepEqual(r.kd.data.ruang[1], { ruang: "KD 02", isi: "JB-25", aktif: true, status: "masuk", hari: 1 });
+    assert.equal(r.kd.data.ruang[2].status, "kosong");
+    assert.equal(r.spk.data.aktif, 7);
+    assert.equal(r.spk.data.terbaru[0].export, true);
+    assert.deepEqual(
+      r.penjualanBj.data.map((b) => [b.buyer, b.m3, b.export]),
+      [["DT", 20, true], ["SS", 10, true], ["Tanpa buyer", 1, false]],
+    );
+    assert.deepEqual(r.penjualanLokal.data, [{ buyer: "AGAM", export: false, ton: 2, m3: 0.5 }]);
+    assert.deepEqual(r.stockOpname.data, [
+      { noSo: "Q.000271", tanggal: "2026-12-11", jenis: ["Racipan"] },
+      { noSo: "Q.000266", tanggal: "2026-12-03", jenis: ["S4S", "FJ", "Barang Jadi"] },
+    ]);
+    console.log("PASS panel: saldo KB, racip, KD, SPK, penjualan, SO");
+  }
+
+  // Galat satu panel tidak menggagalkan yang lain; galat tidak di-cache.
+  {
+    svc.clearCache();
+    failOn = "CREATE TABLE #R";
+    const r = await svc.getPanels({ permissions: new Set(["*"]), range: 7 });
+    assert.equal(r.racip.data, null);
+    assert.ok(r.racip.error);
+    assert.ok(r.kd.data);
+    failOn = null;
+    const again = await svc.getPanels({ permissions: new Set(["*"]), range: 7 });
+    assert.ok(again.racip.data);
+    console.log("PASS galat: terisolasi per panel");
+  }
+
+  // SQL: racip memakai tabel sementara, bukan tabel SO; penjualan lokal per tipe label.
+  {
+    assert.ok(svc.RACIP_SQL.includes("INSERT INTO #R"));
+    assert.ok(!svc.RACIP_SQL.includes("[dbo].[StockOpnameRacipan]"));
+    assert.equal(svc.LOKAL_PARTS.find((x) => x.link === "PenjualanST").unit, "ton");
+    console.log("PASS SQL: racip ke #R, ST dalam ton");
+  }
+
+  // Route terdaftar.
+  {
+    const src = require("fs").readFileSync(path.join(root, "src/modules/dashboard-home/dashboard-home-routes.js"), "utf8");
+    assert.ok(src.includes('router.get("/panel", ctrl.panel)'));
+    console.log("PASS route: /panel");
+  }
+})().catch((e) => {
+  console.log("FAIL", e);
+  process.exit(1);
+});

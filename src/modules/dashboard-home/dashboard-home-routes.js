@@ -9,5 +9,6 @@ router.use(verifyToken, attachPermissions);
 
 router.get("/", ctrl.home);
 router.get("/stok", ctrl.stok);
+router.get("/panel", ctrl.panel);
 
 module.exports = router;

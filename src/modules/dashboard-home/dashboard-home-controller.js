@@ -35,3 +35,22 @@ exports.stok = async (req, res) => {
     res.status(500).json({ success: false, message: "Terjadi kesalahan di server" });
   }
 };
+
+/** Panel ringkasan v2: saldo KB/racip per jenis, ruang KD, SPK aktif, penjualan per buyer. */
+exports.panel = async (req, res) => {
+  const panelService = require("./dashboard-panel-service");
+  const range = Number.parseInt(req.query.range ?? "7", 10);
+  if (!panelService.RANGES.includes(range)) {
+    return res.status(400).json({
+      success: false,
+      message: `Parameter range harus salah satu dari ${panelService.RANGES.join(", ")}.`,
+    });
+  }
+  try {
+    const data = await panelService.getPanels({ permissions: req.userPermissions, range });
+    res.json({ success: true, data });
+  } catch (err) {
+    console.error("Error dashboard panel:", err);
+    res.status(500).json({ success: false, message: "Terjadi kesalahan di server" });
+  }
+};

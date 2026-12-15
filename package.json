@@ -8,6 +8,7 @@
     "test:label-modules": "node test/label-modules.test.cjs",
     "test:dashboard-home": "node test/dashboard-home.test.cjs",
     "test:dashboard-stok": "node test/dashboard-stok.test.cjs",
+    "test:dashboard-panel": "node test/dashboard-panel.test.cjs",
     "test:stick-patah": "node test/stick-patah.test.cjs",
     "test:my-work": "node test/my-work.test.cjs",
     "test:dashboard-analytics": "node test/dashboard-analytics.test.cjs",

@@ -783,4 +783,4 @@ async function removeSo(noso, username) {
   }
 }
 
-module.exports = { ascendMeta, ascendFamilyByCategory, create, laporanKayu, laporanAscend, removeSo };
+module.exports = { ascendMeta, ascendFamilyByCategory, create, laporanKayu, laporanAscend, removeSo, SNAPSHOT_RACIPAN };

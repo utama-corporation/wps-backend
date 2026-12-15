@@ -233,4 +233,4 @@ async function getStok({ permissions, range, today = new Date() }) {
   };
 }
 
-module.exports = { RANGES, STAGES, days, summarize, getStok, clearCache };
+module.exports = { RANGES, STAGES, M3, ST_TON, days, summarize, getStok, clearCache };
