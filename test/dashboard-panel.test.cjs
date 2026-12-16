@@ -34,6 +34,16 @@ class Request {
         ],
       };
     }
+    if (q.includes("AS bulan")) {
+      return {
+        recordset: [
+          { bulan: "2026-07", buyer: "ITS", vol: 10 },
+          { bulan: "2026-12", buyer: "DT", vol: 39.07705 },
+          { bulan: "2026-07", buyer: "DT", vol: 5 },
+          { bulan: "2026-06", buyer: "DHB", vol: 99 },
+        ],
+      };
+    }
     if (q.includes("FROM dbo.BJJual_h")) {
       return {
         recordset: [
@@ -92,7 +102,7 @@ console.error = () => {};
     const op = svc.needs(new Set(["penjualan_bj:read"]));
     assert.deepEqual(
       Object.keys(op).filter((k) => op[k]),
-      ["penjualanBj"],
+      ["penjualanBj", "exportBulanan"],
     );
     console.log("PASS izin: panel hanya untuk yang berizin");
   }
@@ -123,6 +133,15 @@ console.error = () => {};
       { noSo: "Q.000271", tanggal: "2026-12-11", jenis: ["Racipan"] },
       { noSo: "Q.000266", tanggal: "2026-12-03", jenis: ["S4S", "FJ", "Barang Jadi"] },
     ]);
+    assert.deepEqual(r.exportBulanan.data, {
+      bulan: ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"],
+      total: [15, 0, 0, 0, 0, 39.0771],
+      items: [
+        { buyer: "DT", total: 44.0771, m3: [5, 0, 0, 0, 0, 39.0771] },
+        { buyer: "ITS", total: 10, m3: [10, 0, 0, 0, 0, 0] },
+      ],
+    });
+    assert.deepEqual(svc.bulanTerakhir("2027-02-10", 4), ["2026-11", "2026-12", "2027-01", "2027-02"]);
     console.log("PASS panel: saldo KB, racip, KD, SPK, penjualan, SO");
   }
 

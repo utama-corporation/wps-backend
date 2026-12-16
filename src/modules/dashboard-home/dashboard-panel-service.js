@@ -15,6 +15,8 @@ const { periods, RANGES } = require("./dashboard-home-service");
  *                `range` hari s.d. kemarin). Lokal = Penjualan_h (ST dalam
  *                TON, label lain M3). Barang jadi = BJJual_h lewat SPK,
  *                dipisah export (MstBuyer.IsExport = 1) dan lokal.
+ *  - exportBulanan: barang jadi ke buyer export per bulan, 6 bulan terakhir
+ *                termasuk bulan berjalan (tidak ikut `range`).
  *  - stockOpname: SO terbaru (StockOpname_h) dengan jenis yang di-opname.
  *                Tabel SO tidak menyimpan status, jadi tidak ada kolom status.
  * Setiap panel hanya dihitung bila pengguna berizin; galat satu panel tidak
@@ -175,6 +177,48 @@ async function penjualanBj(p) {
   return sortBuyers(map);
 }
 
+const BULAN_EXPORT = 6;
+
+/** Daftar bulan 'YYYY-MM' berurutan, berakhir di bulan dari `today` (YYYY-MM-DD). */
+function bulanTerakhir(today, n = BULAN_EXPORT) {
+  const [y, m] = today.split("-").map(Number);
+  return Array.from({ length: n }, (_, i) => {
+    const idx = y * 12 + (m - 1) - (n - 1) + i;
+    return `${Math.floor(idx / 12)}-${String((idx % 12) + 1).padStart(2, "0")}`;
+  });
+}
+
+async function exportBulanan(p) {
+  const bulan = bulanTerakhir(p.today);
+  const r = await request({ f: `${bulan[0]}-01`, t: p.today });
+  const res = await r.query(`
+    SELECT CONVERT(varchar(7), J.TglJual, 23) AS bulan, B.Buyer AS buyer,
+           SUM(ROUND(D.Tebal*D.Lebar*D.Panjang*D.JmlhBatang/1000000000, 4, 1)) AS vol
+    FROM dbo.BJJual_h J
+    INNER JOIN dbo.BJJual_d L ON L.NoBJJual = J.NoBJJual
+    INNER JOIN dbo.BarangJadi_d D ON D.NoBJ = L.NoBJ
+    INNER JOIN dbo.MstSPK_h S ON S.NoSPK = J.NoSPK
+    INNER JOIN dbo.MstBuyer B ON B.IdBuyer = S.IdBuyer AND B.IsExport = 1
+    WHERE J.TglJual BETWEEN CAST(@f AS DATE) AND CAST(@t AS DATE)
+    GROUP BY CONVERT(varchar(7), J.TglJual, 23), B.Buyer`);
+  const total = bulan.map(() => 0);
+  const map = new Map();
+  for (const row of res.recordset) {
+    const i = bulan.indexOf(row.bulan);
+    if (i < 0) continue;
+    const key = row.buyer || "Tanpa buyer";
+    const m3 = map.get(key) || bulan.map(() => 0);
+    m3[i] += Number(row.vol) || 0;
+    total[i] += Number(row.vol) || 0;
+    map.set(key, m3);
+  }
+  const items = [...map]
+    .map(([buyer, m3]) => ({ buyer, total: round(m3.reduce((a, b) => a + b, 0)), m3: m3.map((v) => round(v)) }))
+    .filter((b) => b.total > 0)
+    .sort((a, b) => b.total - a.total || a.buyer.localeCompare(b.buyer));
+  return { bulan, total: total.map((v) => round(v)), items };
+}
+
 /** Kolom penanda jenis di StockOpname_h -> label tampilan. */
 const SO_JENIS = [
   ["IsKB", "Kayu Bulat"],
@@ -208,7 +252,7 @@ async function stockOpname() {
   }));
 }
 
-const SOURCES = { kbJenis, racip, kd, spk, penjualanLokal, penjualanBj, stockOpname };
+const SOURCES = { kbJenis, racip, kd, spk, penjualanLokal, penjualanBj, exportBulanan, stockOpname };
 
 /* ---------------- cache ---------------- */
 
@@ -237,6 +281,7 @@ function needs(perms) {
     spk: can(perms, "spk:read", "datamaster_spk:read", "dashboard_sawmill:read"),
     penjualanLokal: can(perms, "penjualan_st_snd:read"),
     penjualanBj: can(perms, "penjualan_bj:read"),
+    exportBulanan: can(perms, "penjualan_bj:read"),
     stockOpname: can(perms, "stock_opname:read"),
   };
 }
@@ -265,4 +310,4 @@ async function getPanels({ permissions, range, today = new Date() }) {
   return out;
 }
 
-module.exports = { getPanels, needs, clearCache, RANGES, RACIP_SQL, LOKAL_PARTS, SO_JENIS };
+module.exports = { getPanels, needs, clearCache, RANGES, RACIP_SQL, LOKAL_PARTS, SO_JENIS, bulanTerakhir };
