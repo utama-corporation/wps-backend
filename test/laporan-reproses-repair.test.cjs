@@ -9,34 +9,47 @@ Module._load = function (req, ...rest) {
   return load.call(this, req, ...rest);
 };
 const lap = require(path.join(root, "src/modules/laporan/reproses-repair-report.js"));
-const r = (NoProduksi, Kelompok, Jenis, Panjang, Pcs, Kubik, NoLabel = "T.1") => ({
-  NoLabel, NoSPK: NoLabel && "2026-62", NoProduksi, Tanggal: "2026-12-16", Kelompok, Jenis, Tebal: 18, Lebar: 48, Panjang, Pcs, Kubik,
+const r = (NoProduksi, NoSPK, Kelompok, Jenis, Pcs, Kubik, NoLabel = "T.1") => ({
+  NoLabel, NoSPK, NoProduksi, Tanggal: "2026-12-16", Kelompok, Jenis, Tebal: 18, Lebar: 48, Panjang: 2560, Pcs, Kubik,
 });
-// Angka TA.003469: bagus / (bagus + afkir + repair + reproses).
 const rows = [
-  r("TA.003469", "Bagus", "RAMBUNG", 2560, 640, 2.3529),
-  r("TA.003469", "Bagus", "RAMBUNG", 1880, 180, 0.8712, "T.033025"),
-  r("TA.003469", "Reproses", "RAMBUNG", 2560, 371, 1.3428),
-  r("TA.003469", "Afkir", null, 2560, 6, 0.0088, null),
-  r("TA.003470", "Repair", "JABON", 2560, 10, 1),
+  // Satu SPK: bagus / (bagus + afkir + repair + reproses) = 70,46%.
+  r("TA.003469", "2026-62", "Bagus", "RAMBUNG", 640, 2.3529),
+  r("TA.003469", "2026-62", "Bagus", "RAMBUNG", 180, 0.8712, "T.033025"),
+  r("TA.003469", "2026-62", "Reproses", "RAMBUNG", 371, 1.3428),
+  r("TA.003469", null, "Afkir", null, 6, 0.0088, null),
+  // Dua SPK dalam satu produksi: afkirnya tidak bisa dipastikan milik SPK mana.
+  r("TA.003467", "2026-62", "Bagus", "RAMBUNG", 10, 3),
+  r("TA.003467", "2026-62", "Reproses", "RAMBUNG", 10, 1),
+  r("TA.003467", "LOKAL", "Bagus", "JABON", 10, 2),
+  r("TA.003467", null, "Afkir", null, 24, 0.5, null),
 ];
 const data = lap.susun(rows);
 const t = Object.fromEntries(data.tabel.map((x) => [x.nama, x]));
+const spk = (box, no) => t[box].spk.find((s) => s.no === no);
+const prod = (box, no, p) => spk(box, no).produksi.find((g) => g.noProduksi === p);
 assert.deepEqual(data.tabel.map((x) => x.nama), ["Bagus", "Afkir", "Repair", "Reproses"]);
-assert.equal(t.Bagus.produksi[0].persen.toFixed(2), ((3.2241 / 4.5757) * 100).toFixed(2));
-const sum = ["Bagus", "Afkir", "Repair", "Reproses"].reduce(
-  (s, n) => s + (t[n].produksi.find((g) => g.noProduksi === "TA.003469")?.persen || 0), 0);
-assert.ok(Math.abs(sum - 100) < 1e-9, "satu produksi berjumlah 100%");
-assert.equal(t.Repair.produksi[0].persen, 100, "persen per nomor produksi, bukan seluruh periode");
-assert.equal(t.Afkir.produksi[0].baris[0].jenis, "RAMBUNG", "jenis afkir dari label produksi yang sama");
-assert.ok(Math.abs(data.tabel.reduce((s, x) => s + x.persen, 0) - 100) < 1e-9);
-assert.deepEqual(t.Bagus.produksi[0].baris.map((b) => b.noLabel), ["T.1", "T.033025"]);
-assert.equal(t.Afkir.produksi[0].baris[0].noLabel, "-", "afkir tanpa nomor label");
-assert.deepEqual([t.Bagus, t.Afkir].map((x) => x.produksi[0].baris[0].noSpk), ["2026-62", "-"]);
-console.log("PASS persentase per produksi dan periode");
+assert.deepEqual(t.Bagus.spk.map((s) => s.no), ["2026-62", "LOKAL"], "tabel per SPK di dalam box");
+assert.equal(prod("Bagus", "2026-62", "TA.003469").persen.toFixed(2), "70.46");
+assert.equal(prod("Bagus", "2026-62", "TA.003467").persen, 75, "hanya output SPK itu di produksi tersebut");
+assert.equal(spk("Bagus", "LOKAL").persen, 100);
+assert.equal(spk("Bagus", "2026-62").persen.toFixed(4), ((6.2241 / 8.5757) * 100).toFixed(4), "persen SPK terhadap output SPK");
+for (const s of data.spk.filter((x) => x.no !== "Tanpa SPK"))
+  assert.ok(Math.abs(s.kelompok.reduce((a, k) => a + k.persen, 0) - 100) < 1e-9, `${s.no} berjumlah 100%`);
+console.log("PASS persentase per SPK dan produksi");
 
-const html = lap.buildHtml({ awal: "2026-12-16", akhir: "2026-12-16", proses: [{ nama: "Moulding", data }] });
-for (const s of ["Total TA.003469", "70,46%", "T.033025", "No. Label", "<th>No. SPK</th>", "2026-62", "Proses Moulding", "16 Desember 2026"]) assert.ok(html.includes(s), s);
+assert.equal(prod("Afkir", "2026-62", "TA.003469").baris[0].jenis, "RAMBUNG", "afkir ikut SPK dan jenis bila produksinya satu SPK");
+assert.equal(prod("Afkir", "Tanpa SPK", "TA.003467").persen, null);
+assert.equal(prod("Afkir", "Tanpa SPK", "TA.003467").baris[0].noLabel, "-");
+assert.equal(data.spk.at(-1).no, "Tanpa SPK");
+assert.ok(Math.abs(data.kubik - rows.reduce((a, x) => a + x.Kubik, 0)) < 1e-9);
+assert.ok(Math.abs(data.tabel.reduce((a, x) => a + x.kubik, 0) - data.kubik) < 1e-9, "tidak ada baris hilang atau dobel");
+console.log("PASS afkir tanpa SPK");
+
+const buyer = new Map([["2026-62", "DT, FRANCE"]]);
+const html = lap.buildHtml({ awal: "2026-12-16", akhir: "2026-12-16", proses: [{ nama: "Moulding", data, buyer }] });
+for (const x of ["Total TA.003469", "70,46%", "T.033025", "Total SPK 2026-62", "SPK LOKAL", "DT, FRANCE", "BAGUS", "REPAIR", "Tidak ada data.", "Proses Moulding", "16 Desember 2026"])
+  assert.ok(html.includes(x), x);
 assert.ok(lap.buildHtml({ awal: "2026-12-16", akhir: "2026-12-16", proses: [] }).includes("Tidak ada produksi"));
 console.log("PASS tampilan");
 

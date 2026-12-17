@@ -1,9 +1,11 @@
 /**
  * Laporan Reproses dan Repair (PDF) per periode dan proses produksi.
  *
- * Output tiap produksi dibagi empat kelompok: Bagus, Afkir, Repair, Reproses.
- * Persentase = kubik kelompok / kubik seluruh output produksi itu, jadi untuk
- * satu nomor produksi keempat kelompok berjumlah 100%.
+ * Output dibagi empat box: Bagus, Afkir, Repair, Reproses. Di dalam tiap box ada
+ * satu tabel per SPK, berisi label yang dikelompokkan per nomor produksi.
+ * Persentase dihitung di dalam SPK-nya: kubik kelompok / seluruh output SPK itu
+ * (baris total SPK) atau / output SPK itu di produksi tersebut (baris total
+ * produksi). Satu produksi bisa berisi beberapa SPK.
  *
  * Pengelompokan (urutan pemeriksaan):
  *  - Afkir    : tabel <Proses>Produksi_Reject atau label IsReject.
@@ -15,8 +17,9 @@
  * atau BELAH tanpa checklist tetap Bagus.
  *
  * Kubik mengikuti SPWps_LapProduksi* (dipotong 4 desimal per baris detail).
- * Tabel reject tidak menyimpan nomor label dan SPK (tampil "-") serta jenis kayu; jenisnya diambil dari label
- * output produksi yang sama.
+ * Tabel reject tidak menyimpan nomor label, SPK, dan jenis kayu. Jenisnya diambil
+ * dari label output produksi yang sama; SPK-nya ikut produksi bila hanya satu SPK,
+ * selain itu masuk "Tanpa SPK" (tidak diberi persentase).
  */
 const moment = require("moment");
 const { sql, poolPromise } = require("../../core/config/db");
@@ -46,6 +49,7 @@ const PROSES = {
   },
 };
 const KELOMPOK = ["Bagus", "Afkir", "Repair", "Reproses"];
+const TANPA_SPK = "Tanpa SPK";
 const MAKS_HARI = 366;
 
 const faktor = (a) =>
@@ -91,44 +95,85 @@ function prosesSql(p) {
   ORDER BY Tanggal, NoProduksi, NoLabel, Jenis, Tebal, Lebar, Panjang;`;
 }
 
-/**
- * Susun baris SQL satu proses menjadi empat tabel.
- * Tiap produksi: baris per label + total; persen terhadap seluruh output produksi.
- */
-function susun(rows) {
-  const jenis = new Map();
-  const totalProduksi = new Map();
-  let total = 0;
+const jumlah = (rows, k) => rows.reduce((s, r) => s + (Number(r[k]) || 0), 0);
+const persen = (v, t) => (t > 0 ? (v / t) * 100 : null);
+const kelompokkan = (rows, kunci) => {
+  const m = new Map();
   for (const r of rows) {
-    const kubik = Number(r.Kubik) || 0;
-    total += kubik;
-    totalProduksi.set(r.NoProduksi, (totalProduksi.get(r.NoProduksi) || 0) + kubik);
-    if (r.Jenis) jenis.set(r.NoProduksi, (jenis.get(r.NoProduksi) || new Set()).add(r.Jenis));
+    const k = kunci(r);
+    if (!m.has(k)) m.set(k, []);
+    m.get(k).push(r);
   }
-  const persen = (v, t) => (t > 0 ? (v / t) * 100 : null);
-  const tabel = KELOMPOK.map((nama) => {
-    const grup = new Map();
-    for (const r of rows.filter((x) => x.Kelompok === nama)) {
-      const g = grup.get(r.NoProduksi) || { noProduksi: r.NoProduksi, tanggal: r.Tanggal, baris: [], pcs: 0, kubik: 0 };
-      const pcs = Number(r.Pcs) || 0;
-      const kubik = Number(r.Kubik) || 0;
-      g.baris.push({
-        noLabel: r.NoLabel || "-",
-        noSpk: r.NoSPK || "-",
-        jenis: r.Jenis || [...(jenis.get(r.NoProduksi) || [])].join(", ") || "-",
-        tebal: r.Tebal, lebar: r.Lebar, panjang: r.Panjang, pcs, kubik,
-      });
-      g.pcs += pcs;
-      g.kubik += kubik;
-      g.persen = persen(g.kubik, totalProduksi.get(r.NoProduksi));
-      grup.set(r.NoProduksi, g);
+  return m;
+};
+
+/** SPK terbaru dulu, lalu yang bukan nomor (mis. LOKAL), "Tanpa SPK" terakhir. */
+function urutSpk(a, b) {
+  const nilai = (s) => (s === TANPA_SPK ? 2 : /^\d/.test(s) ? 0 : 1);
+  return nilai(a) - nilai(b) || b.localeCompare(a);
+}
+
+/** Lengkapi baris reject dengan jenis dan SPK dari label produksi yang sama. */
+function lengkapi(rows) {
+  const hasil = [];
+  for (const isi of kelompokkan(rows, (r) => r.NoProduksi).values()) {
+    const spk = [...new Set(isi.map((r) => r.NoSPK).filter(Boolean))];
+    const jenis = [...new Set(isi.map((r) => r.Jenis).filter(Boolean))].join(", ") || "-";
+    for (const r of isi) {
+      hasil.push({ ...r, Jenis: r.Jenis || jenis, NoSPK: r.NoSPK || (r.NoLabel || spk.length !== 1 ? TANPA_SPK : spk[0]) });
     }
-    const produksi = [...grup.values()];
-    const pcs = produksi.reduce((s, g) => s + g.pcs, 0);
-    const kubik = produksi.reduce((s, g) => s + g.kubik, 0);
-    return { nama, produksi, pcs, kubik, persen: persen(kubik, total) };
+  }
+  return hasil;
+}
+
+/** Susun baris SQL satu proses: ringkasan per SPK, lalu empat box berisi tabel per SPK. */
+function susun(mentah) {
+  const rows = lengkapi(mentah);
+  const total = jumlah(rows, "Kubik");
+  const perSpk = kelompokkan(rows, (r) => r.NoSPK);
+  const daftarSpk = [...perSpk.keys()].sort(urutSpk);
+
+  const spk = daftarSpk.map((no) => {
+    const isi = perSpk.get(no);
+    const kubik = jumlah(isi, "Kubik");
+    return {
+      no, kubik,
+      kelompok: KELOMPOK.map((nama) => {
+        const v = jumlah(isi.filter((r) => r.Kelompok === nama), "Kubik");
+        return { nama, kubik: v, persen: no === TANPA_SPK ? null : persen(v, kubik) };
+      }),
+    };
   });
-  return { tabel, pcs: tabel.reduce((s, t) => s + t.pcs, 0), kubik: total, jumlahProduksi: totalProduksi.size };
+
+  const tabel = KELOMPOK.map((nama) => {
+    const isiBox = rows.filter((r) => r.Kelompok === nama);
+    const kubikBox = jumlah(isiBox, "Kubik");
+    return {
+      nama, pcs: jumlah(isiBox, "Pcs"), kubik: kubikBox, persen: persen(kubikBox, total),
+      spk: [...kelompokkan(isiBox, (r) => r.NoSPK)]
+        .sort(([a], [b]) => urutSpk(a, b))
+        .map(([no, isi]) => {
+          const seluruh = perSpk.get(no);
+          const bagi = (v, t) => (no === TANPA_SPK ? null : persen(v, t));
+          const kubik = jumlah(isi, "Kubik");
+          return {
+            no, pcs: jumlah(isi, "Pcs"), kubik, persen: bagi(kubik, jumlah(seluruh, "Kubik")),
+            produksi: [...kelompokkan(isi, (r) => r.NoProduksi)].map(([noProduksi, baris]) => ({
+              noProduksi,
+              tanggal: baris[0].Tanggal,
+              pcs: jumlah(baris, "Pcs"),
+              kubik: jumlah(baris, "Kubik"),
+              persen: bagi(jumlah(baris, "Kubik"), jumlah(seluruh.filter((r) => r.NoProduksi === noProduksi), "Kubik")),
+              baris: baris.map((r) => ({
+                noLabel: r.NoLabel || "-", jenis: r.Jenis, tebal: r.Tebal, lebar: r.Lebar, panjang: r.Panjang,
+                pcs: Number(r.Pcs) || 0, kubik: Number(r.Kubik) || 0,
+              })),
+            })),
+          };
+        }),
+    };
+  });
+  return { spk, tabel, pcs: jumlah(rows, "Pcs"), kubik: total, jumlahProduksi: new Set(rows.map((r) => r.NoProduksi)).size };
 }
 
 const esc = (v) =>
@@ -149,58 +194,71 @@ const CSS = `
   .report-subtitle { text-align: center; margin: 2px 0 10px; color: #555; }
   .proses + .proses { page-break-before: always; }
   h2 { font-size: 12px; margin: 0 0 6px; }
-  h3 { font-size: 11px; margin: 12px 0 4px; page-break-after: avoid; }
   table { width: 100%; border-collapse: collapse; table-layout: fixed; }
   thead { display: table-header-group; }
-  tr { page-break-inside: avoid; }
-  .grup { page-break-inside: avoid; }
-  th, td { border: 1px solid #666; padding: 3px 5px; vertical-align: top; overflow-wrap: anywhere; }
-  th { font-weight: 700; text-align: center; background: #fff; vertical-align: middle; }
+  tr, .grup { page-break-inside: avoid; }
+  th, td { border: 1px solid #777; padding: 3px 5px; vertical-align: middle; overflow-wrap: anywhere; }
+  th { font-weight: 700; text-align: center; background: #fff; }
   .n { text-align: right; font-family: "Calibri", "DejaVu Sans", sans-serif; }
-  .kepala td { font-weight: 700; background: #eef2f8; }
+  .kepala td { font-weight: 700; background: #f3f5f9; }
   .kepala span { font-weight: 400; margin-left: 8px; }
   .kepala { page-break-after: avoid; }
   .sub td { font-weight: 700; }
   .total td { font-weight: 700; background: #c9d1df; }
-  .rekap { width: 60%; }
+  .kotak { border: 2px solid #333; margin-top: 14px; padding: 0 8px 8px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .judul { margin: 0 -8px; padding: 5px 8px; background: #333; color: #fff; display: flex; justify-content: space-between; font-size: 11px; page-break-after: avoid; }
+  h4 { font-size: 11px; margin: 9px 0 4px; page-break-after: avoid; }
+  h4 span { font-weight: 400; margin-left: 6px; color: #444; }
   .kosong { text-align: center; color: #555; }
-  .tanpa-data { border: 1px solid #666; padding: 3px 5px; color: #555; }
+  .kotak .kosong { text-align: left; margin: 8px 0 0; }
 `;
-const KOLOM = `<colgroup><col style="width:12%"/><col style="width:17%"/><col style="width:7%"/><col style="width:7%"/><col style="width:9%"/><col style="width:9%"/><col style="width:12%"/><col style="width:15%"/><col style="width:12%"/></colgroup>
-  <thead><tr><th>No. Label</th><th>Jenis Kayu</th><th>Tebal</th><th>Lebar</th><th>Panjang</th><th>Pcs</th><th>Kubik (m³)</th><th>No. SPK</th><th>Persentase</th></tr></thead>`;
+const KOLOM = `<colgroup><col style="width:14%"/><col style="width:22%"/><col style="width:9%"/><col style="width:9%"/><col style="width:10%"/><col style="width:10%"/><col style="width:13%"/><col style="width:13%"/></colgroup>
+  <thead><tr><th>No. Label</th><th>Jenis Kayu</th><th>Tebal</th><th>Lebar</th><th>Panjang</th><th>Pcs</th><th>Kubik (m³)</th><th>Persentase</th></tr></thead>`;
+const judulSpk = (no) => (no === TANPA_SPK ? no : `SPK ${no}`);
 
 function grupHtml(g, barisTotal) {
-  const kepala = `<tr class="kepala"><td colspan="9">${esc(g.noProduksi)} <span>${g.tanggal.split("-").reverse().join("-")}</span></td></tr>`;
+  const kepala = `<tr class="kepala"><td colspan="8">${esc(g.noProduksi)} <span>${g.tanggal.split("-").reverse().join("-")}</span></td></tr>`;
   const baris = g.baris.map(
     (b) => `<tr><td>${esc(b.noLabel)}</td><td>${esc(b.jenis)}</td><td class="n">${angka(b.tebal, 0, 2)}</td><td class="n">${angka(b.lebar, 0, 2)}</td>
-      <td class="n">${angka(b.panjang, 0, 2)}</td><td class="n">${angka(b.pcs, 0)}</td><td class="n">${angka(b.kubik, 4)}</td><td>${esc(b.noSpk)}</td><td></td></tr>`,
+      <td class="n">${angka(b.panjang, 0, 2)}</td><td class="n">${angka(b.pcs, 0)}</td><td class="n">${angka(b.kubik, 4)}</td><td></td></tr>`,
   );
-  // Persentase hanya per nomor produksi: kubik kelompok ini / seluruh output produksi.
   baris.push(`<tr class="sub"><td colspan="5">Total ${esc(g.noProduksi)}</td><td class="n">${angka(g.pcs, 0)}</td>
-      <td class="n">${angka(g.kubik, 4)}</td><td></td><td class="n">${teksPersen(g.persen)}</td></tr>`);
-  // Total tabel ikut produksi terakhir supaya tidak sendirian di halaman baru.
+      <td class="n">${angka(g.kubik, 4)}</td><td class="n">${teksPersen(g.persen)}</td></tr>`);
+  // Total SPK ikut produksi terakhir supaya tidak sendirian di halaman baru.
   if (barisTotal) baris.push(barisTotal);
   // Grup panjang boleh terpotong halaman supaya tidak menyisakan halaman kosong.
   return `<tbody class="${g.baris.length <= 25 ? "grup" : ""}">${kepala}${baris.join("")}</tbody>`;
 }
 
-function prosesHtml({ nama, data }) {
-  const rekap = data.tabel
-    .map((t) => `<tr><td>${t.nama}</td><td class="n">${angka(t.pcs, 0)}</td><td class="n">${angka(t.kubik, 4)}</td><td class="n">${teksPersen(t.persen)}</td></tr>`)
-    .join("");
-  const tabel = data.tabel
+function spkHtml(s, buyer) {
+  const total = `<tr class="total"><td colspan="5">Total ${esc(judulSpk(s.no))}</td><td class="n">${angka(s.pcs, 0)}</td>
+    <td class="n">${angka(s.kubik, 4)}</td><td class="n">${teksPersen(s.persen)}</td></tr>`;
+  const akhir = s.produksi.length - 1;
+  const nama = buyer.get(s.no);
+  return `<h4>${esc(judulSpk(s.no))}${nama ? ` <span>${esc(nama)}</span>` : ""}</h4>
+    <table>${KOLOM}${s.produksi.map((g, i) => grupHtml(g, i === akhir ? total : "")).join("")}</table>`;
+}
+
+/** Ringkasan satu baris per SPK: kubik dan persen tiap kelompok. */
+function ringkasanHtml(data, buyer) {
+  const sel = (k) => `<td class="n">${k.kubik ? angka(k.kubik, 4) : "-"}</td><td class="n">${k.kubik ? teksPersen(k.persen) : "-"}</td>`;
+  return `<table><thead><tr><th rowspan="2" style="width:13%">No. SPK</th><th rowspan="2" style="width:19%">Buyer</th>
+      ${KELOMPOK.map((k) => `<th colspan="2">${k}</th>`).join("")}<th rowspan="2" style="width:10%">Total (m³)</th></tr>
+      <tr>${KELOMPOK.map(() => "<th>m³</th><th>%</th>").join("")}</tr></thead>
+    <tbody>${data.spk.map((s) => `<tr><td>${esc(s.no)}</td><td>${esc(buyer.get(s.no) || "-")}</td>${s.kelompok.map(sel).join("")}<td class="n">${angka(s.kubik, 4)}</td></tr>`).join("")}
+      <tr class="total"><td colspan="2">Semua SPK</td>${data.tabel.map(sel).join("")}<td class="n">${angka(data.kubik, 4)}</td></tr></tbody></table>`;
+}
+
+function prosesHtml({ nama, data, buyer = new Map() }) {
+  const kotak = data.tabel
     .map((t) => {
-      if (!t.produksi.length) return `<h3>${t.nama}</h3><div class="tanpa-data">Tidak ada data.</div>`;
-      const total = `<tr class="total"><td colspan="5">Total ${t.nama}</td><td class="n">${angka(t.pcs, 0)}</td>
-        <td class="n">${angka(t.kubik, 4)}</td><td></td><td class="n">${teksPersen(t.persen)}</td></tr>`;
-      const akhir = t.produksi.length - 1;
-      return `<h3>${t.nama}</h3><table>${KOLOM}${t.produksi.map((g, i) => grupHtml(g, i === akhir ? total : "")).join("")}</table>`;
+      const ket = t.spk.length ? `${angka(t.pcs, 0)} pcs &nbsp;·&nbsp; ${angka(t.kubik, 4)} m³ &nbsp;·&nbsp; ${teksPersen(t.persen)} dari seluruh output` : "";
+      return `<section class="kotak"><div class="judul"><b>${t.nama.toUpperCase()}</b><span>${ket}</span></div>
+        ${t.spk.length ? t.spk.map((s) => spkHtml(s, buyer)).join("") : '<p class="kosong">Tidak ada data.</p>'}</section>`;
     })
     .join("");
   return `<section class="proses"><h2>Proses ${esc(nama)}: ${angka(data.jumlahProduksi, 0)} nomor produksi</h2>
-    <table class="rekap"><thead><tr><th>Output</th><th>Pcs</th><th>Kubik (m³)</th><th>Persentase</th></tr></thead>
-    <tbody>${rekap}<tr class="total"><td>Total output</td><td class="n">${angka(data.pcs, 0)}</td><td class="n">${angka(data.kubik, 4)}</td><td class="n">${data.kubik > 0 ? "100,00%" : "-"}</td></tr></tbody></table>
-    ${tabel}</section>`;
+    ${ringkasanHtml(data, buyer)}${kotak}</section>`;
 }
 
 function buildHtml({ awal, akhir, proses }) {
@@ -226,15 +284,24 @@ function bacaFilter(query) {
   return { awal, akhir, kunci: proses === "semua" ? Object.keys(PROSES) : [proses] };
 }
 
+/** Buyer dan tujuan per nomor SPK. */
+async function ambilBuyer(pool) {
+  const res = await pool.request().query(`
+    SELECT RTRIM(S.NoSPK) AS no, RTRIM(B.Buyer) AS buyer, RTRIM(S.Tujuan) AS tujuan
+    FROM dbo.MstSPK_h S LEFT JOIN dbo.MstBuyer B ON B.IdBuyer = S.IdBuyer`);
+  return new Map(res.recordset.map((r) => [r.no, [r.buyer, r.tujuan].filter(Boolean).join(", ")]));
+}
+
 async function ambil({ awal, akhir, kunci }) {
   const pool = await poolPromise;
-  const hasil = await Promise.all(
-    kunci.map(async (k) => {
+  const [buyer, ...hasil] = await Promise.all([
+    ambilBuyer(pool),
+    ...kunci.map(async (k) => {
       const res = await pool.request().input("awal", sql.Date, awal).input("akhir", sql.Date, akhir).query(prosesSql(PROSES[k]));
       return { nama: PROSES[k].nama, data: susun(res.recordset || []) };
     }),
-  );
-  return hasil.filter((p) => p.data.jumlahProduksi > 0);
+  ]);
+  return hasil.filter((p) => p.data.jumlahProduksi > 0).map((p) => ({ ...p, buyer }));
 }
 
 /** @returns {Promise<Buffer>} */
