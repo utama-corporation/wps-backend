@@ -120,6 +120,16 @@ const BB_TON = `
   CASE WHEN E.Singkatan = 'RB' THEN FLOOR(D.Berat) / 1000
        ELSE FLOOR(B.Tebal * B.Lebar * B.Panjang * 1.38873458504611) / 10000 END`;
 
+/**
+ * Saldo kayu bulat saat ini, termasuk penerimaan hari ini. saldoKb(tgl) adalah
+ * saldo AWAL tgl (hanya penerimaan sebelum tgl), jadi saldo sekarang = saldo
+ * awal besok: penerimaan hari ini masuk, yang dipakai hari ini keluar.
+ */
+function saldoKbSekarang(today) {
+  const [y, m, d] = today.split("-").map(Number);
+  return sawmill.saldoKb(new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10));
+}
+
 /** Kayu bulat masuk: truk dan ton, periode dan pembanding; saldo hari ini. */
 async function kayuBulat(p) {
   const r = await request({ f: p.from, t: p.to, pf: p.prevFrom, pt: p.prevTo });
@@ -137,7 +147,7 @@ async function kayuBulat(p) {
       AND A.IdSupplier != ${ID_SUPPLIER_DIKECUALIKAN}
   `);
   const row = res.recordset[0] || {};
-  const saldo = await sawmill.saldoKb(p.today);
+  const saldo = await saldoKbSekarang(p.today);
   return {
     trukCur: Number(row.trukCur) || 0,
     trukPrev: Number(row.trukPrev) || 0,
@@ -440,4 +450,4 @@ async function getHome({ permissions, range, today = new Date() }) {
   };
 }
 
-module.exports = { getHome, periods, pct, RANGES, clearCache };
+module.exports = { getHome, saldoKbSekarang, periods, pct, RANGES, clearCache };

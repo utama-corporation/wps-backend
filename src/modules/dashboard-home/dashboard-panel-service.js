@@ -2,11 +2,11 @@ const { sql, poolPromise } = require("../../core/config/db");
 const sawmill = require("../dashboard-sawmill/dashboard-sawmill-service");
 const { SNAPSHOT_RACIPAN } = require("../stock-opname-web/stock-opname-web-create-service");
 const { M3, ST_TON } = require("./dashboard-stok-service");
-const { periods, RANGES } = require("./dashboard-home-service");
+const { periods, saldoKbSekarang, RANGES } = require("./dashboard-home-service");
 
 /* ============================================================
  * Panel ringkasan Dashboard tablet (versi 2):
- *  - kbJenis   : saldo kayu bulat per jenis hari ini (rumus Dashboard Sawmill).
+ *  - kbJenis   : saldo kayu bulat per jenis saat ini, termasuk penerimaan hari ini.
  *  - racip     : saldo racipan per jenis hari ini (rumus snapshot SO Racipan
  *                = laporan Mutasi Racipan Detail, kolom Akhir).
  *  - kd        : status 10 ruang KD hari ini (rumus Dashboard Sawmill) dan ton
@@ -43,9 +43,9 @@ async function request(params = {}) {
 /* ---------------- sumber data ---------------- */
 
 async function kbJenis(p) {
-  const rows = await sawmill.saldoKb(p.today);
+  const rows = await saldoKbSekarang(p.today);
   const items = rows
-    .map((r) => ({ jenis: r.jenis, ton: round(r.saldoAwal), umurTunggu: Number(r.ut) || 0 }))
+    .map((r) => ({ jenis: r.jenis, ton: round(r.saldoAwal) }))
     .filter((r) => r.ton !== 0)
     .sort((a, b) => b.ton - a.ton);
   return { total: round(items.reduce((s, x) => s + x.ton, 0)), items };

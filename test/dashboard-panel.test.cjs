@@ -70,12 +70,13 @@ class Request {
 }
 
 const fakeDb = { sql: { VarChar: () => "VarChar" }, poolPromise: Promise.resolve({ request: () => new Request() }) };
+const tanggalSaldo = [];
 const fakeSawmill = {
-  saldoKb: async () => [
+  saldoKb: async (tgl) => (tanggalSaldo.push(tgl), [
     { jenis: "PULAI", saldoAwal: 3, ut: 4 },
     { jenis: "JABON", saldoAwal: 2, ut: 1 },
     { jenis: "AFKIR", saldoAwal: 0, ut: 0 },
-  ],
+  ]),
   kd: async () => [
     { ruang: "KD 01", nilai: "RB-44", totalHari: 15 },
     { ruang: "KD 02", nilai: ">JB-25", totalHari: 1 },
@@ -117,10 +118,14 @@ console.error = () => {};
     assert.deepEqual(r.kbJenis.data, {
       total: 5,
       items: [
-        { jenis: "PULAI", ton: 3, umurTunggu: 4 },
-        { jenis: "JABON", ton: 2, umurTunggu: 1 },
+        { jenis: "PULAI", ton: 3 },
+        { jenis: "JABON", ton: 2 },
       ],
     });
+    assert.equal(tanggalSaldo.at(-1), "2026-12-16", "saldo awal besok = saldo sekarang, penerimaan hari ini ikut");
+    const { saldoKbSekarang } = require(path.join(root, "src/modules/dashboard-home/dashboard-home-service.js"));
+    await saldoKbSekarang("2026-12-31");
+    assert.equal(tanggalSaldo.at(-1), "2027-01-01");
     assert.deepEqual(r.racip.data, { total: 8.1314, items: [{ jenis: "ST RACIP JABON", ton: 8.1314, batang: 390 }] });
     assert.equal(r.kd.data.aktif, 2);
     assert.deepEqual(r.kd.data.ruang[1], { ruang: "KD 02", isi: "JB-25", aktif: true, ton: 5, status: "masuk", hari: 1 });
