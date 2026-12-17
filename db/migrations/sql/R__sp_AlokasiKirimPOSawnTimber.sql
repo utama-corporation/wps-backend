@@ -38,21 +38,32 @@ BEGIN
     Ton decimal(18,4) NOT NULL
   );
 
+  -- 0) Label milik penerimaan yang memilih PO. Dikumpulkan dulu (ratusan baris) supaya ST_h/ST_d
+  --    dicari lewat primary key; tanpa ini seluruh ST_d ikut dibaca (belasan detik).
+  CREATE TABLE #Label (
+    NoST varchar(13) NOT NULL PRIMARY KEY,
+    NoPenerimaanST varchar(13) NOT NULL,
+    TglMasuk date NULL
+  );
+  INSERT #Label (NoST, NoPenerimaanST, TglMasuk)
+  SELECT A.NoST, p.NoPenerimaanST, p.TglMasuk
+  FROM dbo.PenerimaanSTPembelian_h p
+  INNER JOIN dbo.PenerimaanSTPembelian_d A ON A.NoPenerimaanST = p.NoPenerimaanST
+  WHERE EXISTS (SELECT 1 FROM dbo.PenerimaanSTPembelian_PO j WHERE j.NoPenerimaanST = p.NoPenerimaanST);
+
   -- 1) Kiriman per penerimaan + jenis kayu (urut kronologis)
   INSERT @Kirim (NoPenerimaanST, IdJenisKayu, Ton)
   SELECT p.NoPenerimaanST, B.IdJenisKayu, SUM(x.STTon)
-  FROM dbo.PenerimaanSTPembelian_h p
-  INNER JOIN dbo.PenerimaanSTPembelian_d A ON A.NoPenerimaanST = p.NoPenerimaanST
-  INNER JOIN dbo.ST_h B ON B.NoST = A.NoST
-  INNER JOIN dbo.ST_d C ON C.NoST = A.NoST
+  FROM #Label p
+  INNER JOIN dbo.ST_h B ON B.NoST = p.NoST
+  INNER JOIN dbo.ST_d C ON C.NoST = p.NoST
   CROSS APPLY (SELECT CASE
         WHEN B.IdUOMTblLebar = 1 AND B.IdUOMPanjang = 4 THEN
           ROUND((C.Tebal * C.Lebar * C.Panjang * C.JmlhBatang * 215.2542 / 100000) / 10000, 4, 1)
         WHEN B.IdUOMTblLebar = 3 AND B.IdUOMPanjang = 4 THEN
           ROUND((C.Tebal * C.Lebar * C.Panjang * C.JmlhBatang / 7200.8 * 10000) / 10000, 4, 1)
       END AS STTon) x
-  WHERE EXISTS (SELECT 1 FROM dbo.PenerimaanSTPembelian_PO j WHERE j.NoPenerimaanST = p.NoPenerimaanST)
-    AND (@Tanggal IS NULL OR B.DateCreate <= @Tanggal)
+  WHERE (@Tanggal IS NULL OR B.DateCreate <= @Tanggal)
     AND x.STTon > 0
   GROUP BY p.NoPenerimaanST, p.TglMasuk, B.IdJenisKayu
   ORDER BY p.TglMasuk, p.NoPenerimaanST, B.IdJenisKayu;
