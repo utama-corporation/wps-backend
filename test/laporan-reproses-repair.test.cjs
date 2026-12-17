@@ -28,7 +28,7 @@ const data = lap.susun(rows);
 const t = Object.fromEntries(data.tabel.map((x) => [x.nama, x]));
 const spk = (box, no) => t[box].spk.find((s) => s.no === no);
 const prod = (box, no, p) => spk(box, no).produksi.find((g) => g.noProduksi === p);
-assert.deepEqual(data.tabel.map((x) => x.nama), ["Bagus", "Afkir", "Repair", "Reproses"]);
+assert.deepEqual(data.tabel.map((x) => x.nama), ["Bagus", "Reproses", "Repair", "Afkir"]);
 assert.deepEqual(t.Bagus.spk.map((s) => s.no), ["2026-62", "LOKAL"], "tabel per SPK di dalam box");
 assert.equal(prod("Bagus", "2026-62", "TA.003469").persen.toFixed(2), "70.46");
 assert.equal(prod("Bagus", "2026-62", "TA.003467").persen, 75, "hanya output SPK itu di produksi tersebut");

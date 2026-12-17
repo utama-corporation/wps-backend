@@ -1,7 +1,7 @@
 /**
  * Laporan Reproses dan Repair (PDF) per periode dan proses produksi.
  *
- * Output dibagi empat box: Bagus, Afkir, Repair, Reproses. Di dalam tiap box ada
+ * Output dibagi empat box: Bagus, Reproses, Repair, Afkir. Di dalam tiap box ada
  * satu tabel per SPK, berisi label yang dikelompokkan per nomor produksi.
  * Persentase dihitung di dalam SPK-nya: kubik kelompok / seluruh output SPK itu
  * (baris total SPK) atau / output SPK itu di produksi tersebut (baris total
@@ -48,7 +48,7 @@ const PROSES = {
     outputs: [["PackingProduksiOutput", "BarangJadi", "NoBJ"], ["PackingProduksiOutputReproses", "Reproses", "NoReproses"]],
   },
 };
-const KELOMPOK = ["Bagus", "Afkir", "Repair", "Reproses"];
+const KELOMPOK = ["Bagus", "Reproses", "Repair", "Afkir"]; // urutan tampil
 const TANPA_SPK = "Tanpa SPK";
 const MAKS_HARI = 366;
 
