@@ -407,8 +407,10 @@ const bahanBaku = async (awal, akhir) => {
       FROM (
         SELECT GA.Jenis, GB.TargetTon AS TargetHarian, GA.Singkatan
         FROM (
-          SELECT CASE WHEN A.[Group] LIKE '%JABON%' THEN 'JABON' ELSE A.[Group] END AS Jenis,
-                 A.TargetHarian,
+          -- DISTINCT: satu jenis bisa punya beberapa singkatan (JB/JTG/JMR); tanpa ini
+          -- target bulanannya terjumlah sekali per singkatan.
+          SELECT DISTINCT
+                 CASE WHEN A.[Group] LIKE '%JABON%' THEN 'JABON' ELSE A.[Group] END AS Jenis,
                  CASE WHEN B.Singkatan LIKE '%JTG%' THEN 'JB'
                       WHEN B.Singkatan LIKE '%JMR%' THEN 'JB'
                       WHEN B.Singkatan LIKE '%JBM%' THEN 'JB'
@@ -417,7 +419,6 @@ const bahanBaku = async (awal, akhir) => {
           INNER JOIN MstJenisKayu B ON B.IdGroup = A.IdGroup
           WHERE A.Enable = 1 AND B.Enable = 1
             AND (TargetHarian <> NULL OR TargetHarian <> 0)
-          GROUP BY A.[Group], A.TargetHarian, B.Singkatan
         ) GA
         LEFT JOIN (
           SELECT NamaGroup, TargetTon
