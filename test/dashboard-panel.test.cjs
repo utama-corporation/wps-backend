@@ -26,6 +26,9 @@ class Request {
       const rows = [{ jenis: "ST RACIP JABON ", ton: 8.13141, batang: 390 }];
       return { recordsets: [rows], recordset: rows };
     }
+    if (q.includes("FROM dbo.KD_h")) {
+      return { recordset: [{ ruang: 1, ton: 22.60481 }, { ruang: 2, ton: 5 }, { ruang: 3, ton: 9 }] };
+    }
     if (q.includes("FROM StockOpname_h")) {
       return {
         recordset: [
@@ -120,8 +123,10 @@ console.error = () => {};
     });
     assert.deepEqual(r.racip.data, { total: 8.1314, items: [{ jenis: "ST RACIP JABON", ton: 8.1314, batang: 390 }] });
     assert.equal(r.kd.data.aktif, 2);
-    assert.deepEqual(r.kd.data.ruang[1], { ruang: "KD 02", isi: "JB-25", aktif: true, status: "masuk", hari: 1 });
+    assert.deepEqual(r.kd.data.ruang[1], { ruang: "KD 02", isi: "JB-25", aktif: true, ton: 5, status: "masuk", hari: 1 });
     assert.equal(r.kd.data.ruang[2].status, "kosong");
+    assert.equal(r.kd.data.ruang[2].ton, 0, "ruang kosong tidak punya ton");
+    assert.equal(r.kd.data.ton, 27.6048);
     assert.equal(r.spk.data.aktif, 7);
     assert.equal(r.spk.data.terbaru[0].export, true);
     assert.deepEqual(

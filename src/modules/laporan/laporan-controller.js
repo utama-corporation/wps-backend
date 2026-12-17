@@ -611,6 +611,11 @@ const PDF_REPORTS = {
     path: "/management/stock-hidup-per-nospk-discrepancy/pdf",
     params: ["date"],
   },
+  // Dibuat di backend ini: output Bagus/Afkir/Repair/Reproses per nomor produksi.
+  "reproses-repair": {
+    local: (query, printedBy) => require("./reproses-repair-report").generate(query, printedBy),
+    params: ["start_date", "end_date", "proses"],
+  },
   "dashboard-ru": {
     path: "/management/dashboard-ru/pdf",
     params: ["periode"],

@@ -94,6 +94,7 @@ module.exports = {
   "rekap-laminating-jenis": "laminating",
   "rekap-moulding-jenis": "moulding",
   "rekap-mutasi": "management",
+  "reproses-repair": "management",
   "rekap-mutasi-v2": "management",
   "rekap-mutasi-v2-spk": "management",
   "rekap-pembelian-kb": "kb",

@@ -14,6 +14,8 @@
     "test:dashboard-analytics": "node test/dashboard-analytics.test.cjs",
     "test:bongkar-susun-output": "node test/bongkar-susun-output.test.cjs",
     "test:tarif-upah-stick": "node test/tarif-upah-stick.test.cjs",
+    "test:kpi": "node test/kpi.test.cjs",
+    "test:laporan-reproses-repair": "node test/laporan-reproses-repair.test.cjs",
     "test:laporan-pengupahan": "node test/laporan-pengupahan.test.cjs",
     "test:upah-stick-max-tingkat": "node test/upah-stick-max-tingkat.test.cjs",
     "test:upah-stick-kru": "node test/upah-stick-kru.test.cjs"

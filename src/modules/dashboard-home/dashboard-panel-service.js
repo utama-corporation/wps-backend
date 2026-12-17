@@ -9,7 +9,8 @@ const { periods, RANGES } = require("./dashboard-home-service");
  *  - kbJenis   : saldo kayu bulat per jenis hari ini (rumus Dashboard Sawmill).
  *  - racip     : saldo racipan per jenis hari ini (rumus snapshot SO Racipan
  *                = laporan Mutasi Racipan Detail, kolom Akhir).
- *  - kd        : status 10 ruang KD hari ini (rumus Dashboard Sawmill).
+ *  - kd        : status 10 ruang KD hari ini (rumus Dashboard Sawmill) dan ton
+ *                isinya (rumus SP_LapRekapKamarKD).
  *  - spk       : SPK aktif (MstSPK_h.Enable = 1) dan yang terbaru.
  *  - penjualan : volume per buyer dalam periode (sama dengan kartu domain:
  *                `range` hari s.d. kemarin). Lokal = Penjualan_h (ST dalam
@@ -76,19 +77,43 @@ async function racip(p) {
   return { total: round(items.reduce((s, x) => s + x.ton, 0)), items };
 }
 
+/**
+ * Ton sawn timber per ruang KD: proses terakhir yang masih di dalam pada @t
+ * (keluar hari itu masih dihitung, sama dengan status ruangnya).
+ */
+async function kdTon(today) {
+  const r = await request({ t: today });
+  const res = await r.query(`
+    WITH P AS (
+      SELECT NoProcKD, NoRuangKD,
+             ROW_NUMBER() OVER (PARTITION BY NoRuangKD ORDER BY TglMasuk DESC, NoProcKD DESC) AS rn
+      FROM dbo.KD_h
+      WHERE TglMasuk <= CAST(@t AS DATE) AND (TglKeluar IS NULL OR TglKeluar >= CAST(@t AS DATE))
+    )
+    SELECT P.NoRuangKD AS ruang, SUM(${ST_TON}) AS ton
+    FROM P
+    INNER JOIN dbo.KD_d K ON K.NoProcKD = P.NoProcKD
+    INNER JOIN dbo.ST_h H ON H.NoST = K.NoST
+    INNER JOIN dbo.ST_d D ON D.NoST = H.NoST
+    WHERE P.rn = 1
+    GROUP BY P.NoRuangKD`);
+  return new Map(res.recordset.map((x) => [`KD ${String(x.ruang).padStart(2, "0")}`, round(x.ton)]));
+}
+
 async function kd(p) {
-  const rows = await sawmill.kd(p.today);
+  const [rows, tonRuang] = await Promise.all([sawmill.kd(p.today), kdTon(p.today)]);
   const ruang = rows.map((r) => {
     const isi = String(r.nilai || "").replace(/^[<>]/, "").trim();
     return {
       ruang: r.ruang,
       isi,
       aktif: isi !== "",
+      ton: isi ? tonRuang.get(r.ruang) || 0 : 0,
       status: String(r.nilai || "").startsWith(">") ? "masuk" : String(r.nilai || "").startsWith("<") ? "keluar" : isi ? "proses" : "kosong",
       hari: Number(r.totalHari) || 0,
     };
   });
-  return { aktif: ruang.filter((x) => x.aktif).length, total: ruang.length, ruang };
+  return { aktif: ruang.filter((x) => x.aktif).length, total: ruang.length, ton: round(ruang.reduce((s, x) => s + x.ton, 0)), ruang };
 }
 
 async function spk() {
