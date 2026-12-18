@@ -83,7 +83,7 @@ function prosesSql(p) {
   WITH X AS (
     ${p.outputs.map((o) => outputSql(p.prefix, o)).join("\n    UNION ALL\n")}
     UNION ALL
-    SELECT P.NoProduksi, P.Tanggal, 'Afkir', NULL, NULL, RJ.Jenis, RG.NamaGrade, R.Tebal, R.Lebar, R.Panjang, R.JmlhBatang,
+    SELECT P.NoProduksi, P.Tanggal, 'Afkir', NULL, R.NoSPK, RJ.Jenis, RG.NamaGrade, R.Tebal, R.Lebar, R.Panjang, R.JmlhBatang,
            ISNULL(R.M3, ROUND(R.Tebal*R.Lebar*R.Panjang*R.JmlhBatang/1000000000 * ${faktor("R")}, 4, 1))
     FROM dbo.${p.prefix}_h P
     INNER JOIN dbo.${p.prefix}_Reject R ON R.NoProduksi = P.NoProduksi

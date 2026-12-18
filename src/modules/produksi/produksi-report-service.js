@@ -314,10 +314,16 @@ function buildRejectSql(config, cols) {
   // Kolom jenis kayu baru ada setelah migrasi V17.
   const adaJenis = hasCol(cols, t, "IdJenisKayu");
 
+  const adaGrade = hasCol(cols, t, "IdGrade"); // V18
+  const adaSpk = hasCol(cols, t, "NoSPK"); // V19
+
   return `
-    SELECT ${adaJenis ? "J.Jenis" : "CAST(NULL AS VARCHAR(50)) AS Jenis"}, R.Tebal, R.Lebar, R.Panjang, R.JmlhBatang, ${m3} AS Kubik
+    SELECT ${adaGrade ? "G.NamaGrade" : "CAST(NULL AS VARCHAR(50)) AS NamaGrade"},
+      ${adaSpk ? "R.NoSPK" : "CAST(NULL AS VARCHAR(20)) AS NoSPK"},
+      ${adaJenis ? "J.Jenis" : "CAST(NULL AS VARCHAR(50)) AS Jenis"}, R.Tebal, R.Lebar, R.Panjang, R.JmlhBatang, ${m3} AS Kubik
     FROM ${t} R
     ${adaJenis ? "LEFT JOIN MstJenisKayu J ON J.IdJenisKayu = R.IdJenisKayu" : ""}
+    ${adaGrade ? "LEFT JOIN MstGrade G ON G.IdGrade = R.IdGrade" : ""}
     WHERE R.NoProduksi = @np
     ORDER BY ${adaJenis ? "J.Jenis, " : ""}R.Tebal, R.Lebar, R.Panjang`;
 }

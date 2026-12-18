@@ -310,7 +310,7 @@ async function getDetail(noProduksi) {
     .input("np", sql.VarChar(20), noProduksi)
     .query(`
       SELECT R.Tebal, R.Lebar, R.Panjang, R.JmlhBatang, R.M3, R.IdUOMTblLebar, R.IdUOMPanjang,
-        R.IdJenisKayu, J.Jenis, R.IdGrade, G.NamaGrade
+        R.IdJenisKayu, J.Jenis, R.IdGrade, G.NamaGrade, R.NoSPK
       FROM PackingProduksi_Reject R
       LEFT JOIN MstJenisKayu J ON J.IdJenisKayu = R.IdJenisKayu
       LEFT JOIN MstGrade G ON G.IdGrade = R.IdGrade
@@ -1064,13 +1064,13 @@ async function getStokLabels(tipe, idJenis) {
 }
 
 // ── Reject produksi (PackingProduksi_Reject: NoProduksi, Tebal, Lebar, Panjang, JmlhBatang, M3, IdUOMTblLebar, IdUOMPanjang,
-//    IdJenisKayu, IdGrade) ──
+//    IdJenisKayu, IdGrade, NoSPK) ──
 // MstUOM: 1 = mm, 2 = cm, 3 = inch, 4 = feet, 5 = meter.
 // Tebal/lebar: mm atau inch; panjang: mm (default), feet, atau meter.
 const REJECT_UOM_LEBAR = [1, 3];
 const REJECT_UOM_PANJANG = [1, 4, 5];
 
-function parseRejectDims({ tebal, lebar, panjang, jmlhBatang, idUOMTblLebar, idUOMPanjang, idJenisKayu, idGrade }, withJumlah = true) {
+function parseRejectDims({ tebal, lebar, panjang, jmlhBatang, idUOMTblLebar, idUOMPanjang, idJenisKayu, idGrade, noSPK }, withJumlah = true) {
   const t = Number(tebal), l = Number(lebar), p = Number(panjang), j = Number(jmlhBatang);
   const uomL = Number(idUOMTblLebar ?? 1), uomP = Number(idUOMPanjang ?? 1);
   const bad = (v) => !Number.isInteger(v) || v <= 0;
@@ -1098,7 +1098,14 @@ function parseRejectDims({ tebal, lebar, panjang, jmlhBatang, idUOMTblLebar, idU
     err.status = 400;
     throw err;
   }
-  return { t, l, p, j, uomL, uomP, jk, gr };
+  // NULL = reject tanpa SPK.
+  const spk = String(noSPK ?? "").trim() || null;
+  if (spk !== null && spk.length > 20) {
+    const err = new Error("No SPK tidak valid");
+    err.status = 400;
+    throw err;
+  }
+  return { t, l, p, j, uomL, uomP, jk, gr, spk };
 }
 
 /** Faktor UOM paritas M3_AGG: lebar 3 (inch) → 645.16, panjang 4 (feet) → 304.8; meter → 1000. */
@@ -1107,7 +1114,7 @@ const REJECT_FAKTOR = `CASE WHEN @ul = 3 THEN 645.16 ELSE 1 END
 const REJECT_M3_EXPR = `ROUND(@t * @l * @p * @j / 1000000000.0 * ${REJECT_FAKTOR}, 4)`;
 const REJECT_M3_TOTAL_EXPR = `ROUND(@t * @l * @p * @tot / 1000000000.0 * ${REJECT_FAKTOR}, 4)`;
 
-function rejectRequest(pool, noProduksi, { t, l, p, j, uomL, uomP, jk, gr }) {
+function rejectRequest(pool, noProduksi, { t, l, p, j, uomL, uomP, jk, gr, spk }) {
   const req = pool.request();
   req.input("np", sql.VarChar(13), noProduksi);
   req.input("t", sql.Int, t);
@@ -1118,6 +1125,7 @@ function rejectRequest(pool, noProduksi, { t, l, p, j, uomL, uomP, jk, gr }) {
   req.input("up", sql.Int, uomP);
   req.input("jk", sql.Int, jk);
   req.input("gr", sql.Int, gr);
+  req.input("spk", sql.VarChar(20), spk);
   return req;
 }
 
@@ -1139,19 +1147,19 @@ async function addReject(body) {
     SELECT @tot = JmlhBatang + @j FROM PackingProduksi_Reject
     WHERE NoProduksi = @np AND Tebal = @t AND Lebar = @l AND Panjang = @p
       AND IdUOMTblLebar = @ul AND IdUOMPanjang = @up
-      AND ISNULL(IdJenisKayu, 0) = ISNULL(@jk, 0) AND ISNULL(IdGrade, 0) = ISNULL(@gr, 0);
+      AND ISNULL(IdJenisKayu, 0) = ISNULL(@jk, 0) AND ISNULL(IdGrade, 0) = ISNULL(@gr, 0) AND ISNULL(NoSPK, '') = ISNULL(@spk, '');
     IF @tot IS NOT NULL
       UPDATE PackingProduksi_Reject
       SET JmlhBatang = @tot,
           M3 = ${REJECT_M3_TOTAL_EXPR}
       WHERE NoProduksi = @np AND Tebal = @t AND Lebar = @l AND Panjang = @p
         AND IdUOMTblLebar = @ul AND IdUOMPanjang = @up
-        AND ISNULL(IdJenisKayu, 0) = ISNULL(@jk, 0) AND ISNULL(IdGrade, 0) = ISNULL(@gr, 0)
+        AND ISNULL(IdJenisKayu, 0) = ISNULL(@jk, 0) AND ISNULL(IdGrade, 0) = ISNULL(@gr, 0) AND ISNULL(NoSPK, '') = ISNULL(@spk, '')
     ELSE
-      INSERT INTO PackingProduksi_Reject (NoProduksi, Tebal, Lebar, Panjang, JmlhBatang, M3, IdUOMTblLebar, IdUOMPanjang, IdJenisKayu, IdGrade)
-      VALUES (@np, @t, @l, @p, @j, ${REJECT_M3_EXPR}, @ul, @up, @jk, @gr);
+      INSERT INTO PackingProduksi_Reject (NoProduksi, Tebal, Lebar, Panjang, JmlhBatang, M3, IdUOMTblLebar, IdUOMPanjang, IdJenisKayu, IdGrade, NoSPK)
+      VALUES (@np, @t, @l, @p, @j, ${REJECT_M3_EXPR}, @ul, @up, @jk, @gr, @spk);
   `);
-    return { noProduksi, tebal: d.t, lebar: d.l, panjang: d.p, jmlhBatang: d.j, idUOMTblLebar: d.uomL, idUOMPanjang: d.uomP, idJenisKayu: d.jk, idGrade: d.gr };
+    return { noProduksi, tebal: d.t, lebar: d.l, panjang: d.p, jmlhBatang: d.j, idUOMTblLebar: d.uomL, idUOMPanjang: d.uomP, idJenisKayu: d.jk, idGrade: d.gr, noSPK: d.spk };
 }
 
 async function removeReject(body) {
@@ -1170,7 +1178,7 @@ async function removeReject(body) {
     WHERE NoProduksi = @np AND Tebal = @t AND Lebar = @l AND Panjang = @p
       AND ISNULL(IdUOMTblLebar, 0) = ISNULL(@ul, 0)
       AND ISNULL(IdUOMPanjang, 0) = ISNULL(@up, 0)
-      AND ISNULL(IdJenisKayu, 0) = ISNULL(@jk, 0) AND ISNULL(IdGrade, 0) = ISNULL(@gr, 0)
+      AND ISNULL(IdJenisKayu, 0) = ISNULL(@jk, 0) AND ISNULL(IdGrade, 0) = ISNULL(@gr, 0) AND ISNULL(NoSPK, '') = ISNULL(@spk, '')
   `);
   return { noProduksi };
 }
