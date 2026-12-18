@@ -66,13 +66,14 @@ function outputSql(prefix, [junction, label, no]) {
             WHEN H.IsReproses = 1 THEN 'Reproses'
             ELSE 'Bagus' END`;
   return `
-    SELECT P.NoProduksi, P.Tanggal, ${kelompok} AS Kelompok, H.${no} AS NoLabel, H.NoSPK, J.Jenis, D.Tebal, D.Lebar, D.Panjang, D.JmlhBatang,
+    SELECT P.NoProduksi, P.Tanggal, ${kelompok} AS Kelompok, H.${no} AS NoLabel, H.NoSPK, J.Jenis, ${bj ? "NULL" : "G.NamaGrade"} AS Grade, D.Tebal, D.Lebar, D.Panjang, D.JmlhBatang,
            ROUND(D.Tebal*D.Lebar*D.Panjang*D.JmlhBatang/1000000000${bj ? "" : ` * ${faktor("H")}`}, 4, 1) AS Kubik
     FROM dbo.${prefix}_h P
     INNER JOIN dbo.${junction} O ON O.NoProduksi = P.NoProduksi
     INNER JOIN dbo.${label}_h H ON H.${no} = O.${no}
     INNER JOIN dbo.${label}_d D ON D.${no} = H.${no}
     LEFT JOIN dbo.MstJenisKayu J ON J.IdJenisKayu = H.IdJenisKayu
+    ${bj ? "" : "LEFT JOIN dbo.MstGrade G ON G.IdGrade = H.IdGrade"}
     WHERE P.Tanggal BETWEEN @awal AND @akhir`;
 }
 
@@ -81,18 +82,18 @@ function prosesSql(p) {
   WITH X AS (
     ${p.outputs.map((o) => outputSql(p.prefix, o)).join("\n    UNION ALL\n")}
     UNION ALL
-    SELECT P.NoProduksi, P.Tanggal, 'Afkir', NULL, NULL, NULL, R.Tebal, R.Lebar, R.Panjang, R.JmlhBatang,
+    SELECT P.NoProduksi, P.Tanggal, 'Afkir', NULL, NULL, NULL, NULL, R.Tebal, R.Lebar, R.Panjang, R.JmlhBatang,
            ISNULL(R.M3, ROUND(R.Tebal*R.Lebar*R.Panjang*R.JmlhBatang/1000000000 * ${faktor("R")}, 4, 1))
     FROM dbo.${p.prefix}_h P
     INNER JOIN dbo.${p.prefix}_Reject R ON R.NoProduksi = P.NoProduksi
     WHERE P.Tanggal BETWEEN @awal AND @akhir
   )
-  SELECT NoProduksi, CONVERT(varchar(10), Tanggal, 23) AS Tanggal, Kelompok, NoLabel, RTRIM(NoSPK) AS NoSPK, RTRIM(Jenis) AS Jenis,
+  SELECT NoProduksi, CONVERT(varchar(10), Tanggal, 23) AS Tanggal, Kelompok, NoLabel, RTRIM(NoSPK) AS NoSPK, RTRIM(Jenis) AS Jenis, RTRIM(Grade) AS Grade,
          CAST(Tebal AS float) AS Tebal, CAST(Lebar AS float) AS Lebar, CAST(Panjang AS float) AS Panjang,
          SUM(JmlhBatang) AS Pcs, CAST(SUM(Kubik) AS float) AS Kubik
   FROM X
-  GROUP BY NoProduksi, Tanggal, Kelompok, NoLabel, RTRIM(NoSPK), RTRIM(Jenis), Tebal, Lebar, Panjang
-  ORDER BY Tanggal, NoProduksi, NoLabel, Jenis, Tebal, Lebar, Panjang;`;
+  GROUP BY NoProduksi, Tanggal, Kelompok, NoLabel, RTRIM(NoSPK), RTRIM(Jenis), RTRIM(Grade), Tebal, Lebar, Panjang
+  ORDER BY Tanggal, NoProduksi, NoLabel, Jenis, Grade, Tebal, Lebar, Panjang;`;
 }
 
 const jumlah = (rows, k) => rows.reduce((s, r) => s + (Number(r[k]) || 0), 0);
@@ -165,7 +166,7 @@ function susun(mentah) {
               kubik: jumlah(baris, "Kubik"),
               persen: bagi(jumlah(baris, "Kubik"), jumlah(seluruh.filter((r) => r.NoProduksi === noProduksi), "Kubik")),
               baris: baris.map((r) => ({
-                noLabel: r.NoLabel || "-", jenis: r.Jenis, tebal: r.Tebal, lebar: r.Lebar, panjang: r.Panjang,
+                noLabel: r.NoLabel || "-", jenis: r.Jenis, grade: r.Grade || "-", tebal: r.Tebal, lebar: r.Lebar, panjang: r.Panjang,
                 pcs: Number(r.Pcs) || 0, kubik: Number(r.Kubik) || 0,
               })),
             })),
@@ -207,22 +208,22 @@ const CSS = `
   .total td { font-weight: 700; background: #c9d1df; }
   .kotak { border: 2px solid #333; margin-top: 14px; padding: 0 8px 8px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
   .judul { margin: 0 -8px; padding: 5px 8px; background: #333; color: #fff; display: flex; justify-content: space-between; font-size: 11px; page-break-after: avoid; }
-  h4 { font-size: 11px; margin: 9px 0 4px; page-break-after: avoid; }
-  h4 span { font-weight: 400; margin-left: 6px; color: #444; }
+  h4 { font-size: 13px; font-weight: 800; margin: 11px 0 4px; padding: 2px 0 2px 6px; border-left: 4px solid #333; page-break-after: avoid; }
+  h4 span { font-size: 11px; font-weight: 400; margin-left: 6px; color: #444; }
   .kosong { text-align: center; color: #555; }
   .kotak .kosong { text-align: left; margin: 8px 0 0; }
 `;
-const KOLOM = `<colgroup><col style="width:14%"/><col style="width:22%"/><col style="width:9%"/><col style="width:9%"/><col style="width:10%"/><col style="width:10%"/><col style="width:13%"/><col style="width:13%"/></colgroup>
-  <thead><tr><th>No. Label</th><th>Jenis Kayu</th><th>Tebal</th><th>Lebar</th><th>Panjang</th><th>Pcs</th><th>Kubik (m³)</th><th>Persentase</th></tr></thead>`;
+const KOLOM = `<colgroup><col style="width:12%"/><col style="width:15%"/><col style="width:14%"/><col style="width:8%"/><col style="width:8%"/><col style="width:9%"/><col style="width:9%"/><col style="width:13%"/><col style="width:12%"/></colgroup>
+  <thead><tr><th>No. Label</th><th>Jenis Kayu</th><th>Grade</th><th>Tebal</th><th>Lebar</th><th>Panjang</th><th>Pcs</th><th>Kubik (m³)</th><th>Persentase</th></tr></thead>`;
 const judulSpk = (no) => (no === TANPA_SPK ? no : `SPK ${no}`);
 
 function grupHtml(g, barisTotal) {
-  const kepala = `<tr class="kepala"><td colspan="8">${esc(g.noProduksi)} <span>${g.tanggal.split("-").reverse().join("-")}</span></td></tr>`;
+  const kepala = `<tr class="kepala"><td colspan="9">${esc(g.noProduksi)} <span>${g.tanggal.split("-").reverse().join("-")}</span></td></tr>`;
   const baris = g.baris.map(
-    (b) => `<tr><td>${esc(b.noLabel)}</td><td>${esc(b.jenis)}</td><td class="n">${angka(b.tebal, 0, 2)}</td><td class="n">${angka(b.lebar, 0, 2)}</td>
+    (b) => `<tr><td>${esc(b.noLabel)}</td><td>${esc(b.jenis)}</td><td>${esc(b.grade)}</td><td class="n">${angka(b.tebal, 0, 2)}</td><td class="n">${angka(b.lebar, 0, 2)}</td>
       <td class="n">${angka(b.panjang, 0, 2)}</td><td class="n">${angka(b.pcs, 0)}</td><td class="n">${angka(b.kubik, 4)}</td><td></td></tr>`,
   );
-  baris.push(`<tr class="sub"><td colspan="5">Total ${esc(g.noProduksi)}</td><td class="n">${angka(g.pcs, 0)}</td>
+  baris.push(`<tr class="sub"><td colspan="6">Total ${esc(g.noProduksi)}</td><td class="n">${angka(g.pcs, 0)}</td>
       <td class="n">${angka(g.kubik, 4)}</td><td class="n">${teksPersen(g.persen)}</td></tr>`);
   // Total SPK ikut produksi terakhir supaya tidak sendirian di halaman baru.
   if (barisTotal) baris.push(barisTotal);
@@ -231,7 +232,7 @@ function grupHtml(g, barisTotal) {
 }
 
 function spkHtml(s, buyer) {
-  const total = `<tr class="total"><td colspan="5">Total ${esc(judulSpk(s.no))}</td><td class="n">${angka(s.pcs, 0)}</td>
+  const total = `<tr class="total"><td colspan="6">Total ${esc(judulSpk(s.no))}</td><td class="n">${angka(s.pcs, 0)}</td>
     <td class="n">${angka(s.kubik, 4)}</td><td class="n">${teksPersen(s.persen)}</td></tr>`;
   const akhir = s.produksi.length - 1;
   const nama = buyer.get(s.no);

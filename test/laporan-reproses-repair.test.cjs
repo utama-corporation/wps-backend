@@ -10,7 +10,7 @@ Module._load = function (req, ...rest) {
 };
 const lap = require(path.join(root, "src/modules/laporan/reproses-repair-report.js"));
 const r = (NoProduksi, NoSPK, Kelompok, Jenis, Pcs, Kubik, NoLabel = "T.1") => ({
-  NoLabel, NoSPK, NoProduksi, Tanggal: "2026-12-16", Kelompok, Jenis, Tebal: 18, Lebar: 48, Panjang: 2560, Pcs, Kubik,
+  NoLabel, NoSPK, NoProduksi, Tanggal: "2026-12-16", Kelompok, Jenis, Grade: NoLabel && "A/B", Tebal: 18, Lebar: 48, Panjang: 2560, Pcs, Kubik,
 });
 const rows = [
   // Satu SPK: bagus / (bagus + afkir + repair + reproses) = 70,46%.
@@ -40,6 +40,7 @@ console.log("PASS persentase per SPK dan produksi");
 
 assert.equal(prod("Afkir", "2026-62", "TA.003469").baris[0].jenis, "RAMBUNG", "afkir ikut SPK dan jenis bila produksinya satu SPK");
 assert.equal(prod("Afkir", "Tanpa SPK", "TA.003467").persen, null);
+assert.deepEqual([prod("Bagus", "2026-62", "TA.003469").baris[0].grade, prod("Afkir", "2026-62", "TA.003469").baris[0].grade], ["A/B", "-"]);
 assert.equal(prod("Afkir", "Tanpa SPK", "TA.003467").baris[0].noLabel, "-");
 assert.equal(data.spk.at(-1).no, "Tanpa SPK");
 assert.ok(Math.abs(data.kubik - rows.reduce((a, x) => a + x.Kubik, 0)) < 1e-9);
@@ -48,7 +49,7 @@ console.log("PASS afkir tanpa SPK");
 
 const buyer = new Map([["2026-62", "DT, FRANCE"]]);
 const html = lap.buildHtml({ awal: "2026-12-16", akhir: "2026-12-16", proses: [{ nama: "Moulding", data, buyer }] });
-for (const x of ["Total TA.003469", "70,46%", "T.033025", "Total SPK 2026-62", "SPK LOKAL", "DT, FRANCE", "BAGUS", "REPAIR", "Tidak ada data.", "Proses Moulding", "16 Desember 2026"])
+for (const x of ["Total TA.003469", "70,46%", "T.033025", "Total SPK 2026-62", "SPK LOKAL", "DT, FRANCE", "<th>Grade</th>", "A/B", "BAGUS", "REPAIR", "Tidak ada data.", "Proses Moulding", "16 Desember 2026"])
   assert.ok(html.includes(x), x);
 assert.ok(lap.buildHtml({ awal: "2026-12-16", akhir: "2026-12-16", proses: [] }).includes("Tidak ada produksi"));
 console.log("PASS tampilan");
@@ -62,7 +63,8 @@ console.log("PASS filter");
 
 for (const p of Object.values(lap.PROSES)) {
   assert.ok(lap.prosesSql(p).includes(`${p.prefix}_Reject`));
-  assert.ok(!lap.prosesSql(p).includes("MstGrade"), "hanya checklist label yang menentukan, bukan grade");
+  // Grade hanya ditampilkan; pengelompokan tetap dari checklist label.
+  assert.ok(!/G\.Is(Afkir|Reproses)/.test(lap.prosesSql(p)), "grade tidak ikut menentukan kelompok");
 }
 assert.equal(require(path.join(root, "src/modules/laporan/kategori-map.js"))["reproses-repair"], "management");
 assert.ok(require("fs").readFileSync(path.join(root, "src/modules/laporan/laporan-controller.js"), "utf8").includes('"reproses-repair": {'));
