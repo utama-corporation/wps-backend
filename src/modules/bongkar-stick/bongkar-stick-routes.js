@@ -4,6 +4,7 @@ const verifyToken = require("../../core/middleware/verify-token");
 const attachPermissions = require("../../core/middleware/attach-permissions");
 const requirePermission = require("../../core/middleware/require-permission");
 const svc = require("./bongkar-stick-service");
+const { sendReportPdf } = require("../../core/utils/report-pdf-proxy");
 
 router.use(express.json());
 
@@ -27,6 +28,9 @@ router.get("/bongkar-stick/list", guard("read"), handle((req) => svc.getAll(req.
 router.get("/bongkar-stick/label-info", guard("read"), handle((req) => svc.getLabelInfo(req.query.label), "OK"));
 router.get("/bongkar-stick/detail/:no", guard("read"), handle((req) => svc.getDetail(no(req)), "OK"));
 router.get("/bongkar-stick/scan-ready/:no", guard("read"), handle((req) => svc.scanReady(no(req)), "OK"));
+router.get("/bongkar-stick/:no/pdf", guard("read"), (req, res) =>
+  sendReportPdf(req, res, { path: "bongkar-stick", params: ["NoBongkarStick", "no_bongkar_stick"], no: no(req) }),
+);
 router.get("/bongkar-stick/:no/history", guard("read"), handle((req) => svc.getHistory(no(req)), "OK"));
 router.post("/bongkar-stick/lookup", guard("read"), async (req, res) => {
   try {
