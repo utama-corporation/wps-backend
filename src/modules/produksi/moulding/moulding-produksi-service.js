@@ -313,10 +313,12 @@ async function getDetail(noProduksi) {
   const rejectsRes = await pool.request()
     .input("np", sql.VarChar(20), noProduksi)
     .query(`
-      SELECT Tebal, Lebar, Panjang, JmlhBatang, M3, IdUOMTblLebar, IdUOMPanjang
-      FROM MouldingProduksi_Reject
-      WHERE NoProduksi = @np
-      ORDER BY Tebal, Lebar, Panjang
+      SELECT R.Tebal, R.Lebar, R.Panjang, R.JmlhBatang, R.M3, R.IdUOMTblLebar, R.IdUOMPanjang,
+        R.IdJenisKayu, J.Jenis
+      FROM MouldingProduksi_Reject R
+      LEFT JOIN MstJenisKayu J ON J.IdJenisKayu = R.IdJenisKayu
+      WHERE R.NoProduksi = @np
+      ORDER BY J.Jenis, R.Tebal, R.Lebar, R.Panjang
     `);
 
   return {
@@ -1009,7 +1011,7 @@ async function getStokLabels(tipe, idJenis) {
 const REJECT_UOM_LEBAR = [1, 3];
 const REJECT_UOM_PANJANG = [1, 4, 5];
 
-function parseRejectDims({ tebal, lebar, panjang, jmlhBatang, idUOMTblLebar, idUOMPanjang }, withJumlah = true) {
+function parseRejectDims({ tebal, lebar, panjang, jmlhBatang, idUOMTblLebar, idUOMPanjang, idJenisKayu }, withJumlah = true) {
   const t = Number(tebal), l = Number(lebar), p = Number(panjang), j = Number(jmlhBatang);
   const uomL = Number(idUOMTblLebar ?? 1), uomP = Number(idUOMPanjang ?? 1);
   const bad = (v) => !Number.isInteger(v) || v <= 0;
@@ -1023,7 +1025,14 @@ function parseRejectDims({ tebal, lebar, panjang, jmlhBatang, idUOMTblLebar, idU
     err.status = 400;
     throw err;
   }
-  return { t, l, p, j, uomL, uomP };
+  // NULL = reject tanpa jenis kayu (data lama).
+  const jk = idJenisKayu == null || idJenisKayu === "" ? null : Number(idJenisKayu);
+  if (jk !== null && bad(jk)) {
+    const err = new Error("Jenis kayu tidak valid");
+    err.status = 400;
+    throw err;
+  }
+  return { t, l, p, j, uomL, uomP, jk };
 }
 
 /** Faktor UOM paritas M3_AGG: lebar 3 (inch) → 645.16, panjang 4 (feet) → 304.8; meter → 1000. */
@@ -1032,7 +1041,7 @@ const REJECT_FAKTOR = `CASE WHEN @ul = 3 THEN 645.16 ELSE 1 END
 const REJECT_M3_EXPR = `ROUND(@t * @l * @p * @j / 1000000000.0 * ${REJECT_FAKTOR}, 4)`;
 const REJECT_M3_TOTAL_EXPR = `ROUND(@t * @l * @p * @tot / 1000000000.0 * ${REJECT_FAKTOR}, 4)`;
 
-function rejectRequest(pool, noProduksi, { t, l, p, j, uomL, uomP }) {
+function rejectRequest(pool, noProduksi, { t, l, p, j, uomL, uomP, jk }) {
   const req = pool.request();
   req.input("np", sql.VarChar(13), noProduksi);
   req.input("t", sql.Int, t);
@@ -1041,6 +1050,7 @@ function rejectRequest(pool, noProduksi, { t, l, p, j, uomL, uomP }) {
   req.input("j", sql.Int, j ?? 0);
   req.input("ul", sql.Int, uomL);
   req.input("up", sql.Int, uomP);
+  req.input("jk", sql.Int, jk);
   return req;
 }
 
@@ -1061,16 +1071,18 @@ async function addReject(body) {
     DECLARE @tot INT;
     SELECT @tot = JmlhBatang + @j FROM MouldingProduksi_Reject
     WHERE NoProduksi = @np AND Tebal = @t AND Lebar = @l AND Panjang = @p
-      AND IdUOMTblLebar = @ul AND IdUOMPanjang = @up;
+      AND IdUOMTblLebar = @ul AND IdUOMPanjang = @up
+      AND ISNULL(IdJenisKayu, 0) = ISNULL(@jk, 0);
     IF @tot IS NOT NULL
       UPDATE MouldingProduksi_Reject
       SET JmlhBatang = @tot,
           M3 = ${REJECT_M3_TOTAL_EXPR}
       WHERE NoProduksi = @np AND Tebal = @t AND Lebar = @l AND Panjang = @p
         AND IdUOMTblLebar = @ul AND IdUOMPanjang = @up
+        AND ISNULL(IdJenisKayu, 0) = ISNULL(@jk, 0)
     ELSE
-      INSERT INTO MouldingProduksi_Reject (NoProduksi, Tebal, Lebar, Panjang, JmlhBatang, M3, IdUOMTblLebar, IdUOMPanjang)
-      VALUES (@np, @t, @l, @p, @j, ${REJECT_M3_EXPR}, @ul, @up);
+      INSERT INTO MouldingProduksi_Reject (NoProduksi, Tebal, Lebar, Panjang, JmlhBatang, M3, IdUOMTblLebar, IdUOMPanjang, IdJenisKayu)
+      VALUES (@np, @t, @l, @p, @j, ${REJECT_M3_EXPR}, @ul, @up, @jk);
   `);
     return { noProduksi, tebal: d.t, lebar: d.l, panjang: d.p, jmlhBatang: d.j, idUOMTblLebar: d.uomL, idUOMPanjang: d.uomP };
 }
@@ -1091,6 +1103,7 @@ async function removeReject(body) {
     WHERE NoProduksi = @np AND Tebal = @t AND Lebar = @l AND Panjang = @p
       AND ISNULL(IdUOMTblLebar, 0) = ISNULL(@ul, 0)
       AND ISNULL(IdUOMPanjang, 0) = ISNULL(@up, 0)
+      AND ISNULL(IdJenisKayu, 0) = ISNULL(@jk, 0)
   `);
   return { noProduksi };
 }

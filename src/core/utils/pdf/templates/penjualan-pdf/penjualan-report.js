@@ -1,4 +1,4 @@
-// Template PDF penjualan: Surat Jalan ST (sp_InvoiceSTSND) dan Laporan Penjualan Barang Jadi (SP_LapPenjualanBarangJadi).
+// Template PDF penjualan: Surat Jalan ST/WIP (sp_InvoiceSTWIP) dan Laporan Penjualan Barang Jadi (SP_LapPenjualanBarangJadi).
 // Layout mengikuti contoh cetakan Crystal (PjualST.pdf / PjualBjadi.pdf).
 
 const BULAN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -69,7 +69,7 @@ function buildSuratJalanST(rows, { printedBy = "" } = {}) {
   const sorted = [...rows].sort(
     (a, b) =>
       String(a.Jenis).localeCompare(String(b.Jenis)) ||
-      String(a.NoST).localeCompare(String(b.NoST)) ||
+      String(a.NoLabel).localeCompare(String(b.NoLabel)) ||
       num(a.Tebal) - num(b.Tebal) ||
       num(a.Lebar) - num(b.Lebar) ||
       num(a.Panjang) - num(b.Panjang),
@@ -83,7 +83,7 @@ function buildSuratJalanST(rows, { printedBy = "" } = {}) {
       lastDate = tgl;
       return `<tr>
         <td class="bl br">${showTgl ? esc(tgl) : "&nbsp;"}</td>
-        <td class="bl br">${esc(r.NoST)}</td>
+        <td class="bl br">${esc(r.NoLabel)}</td>
         <td class="br">${esc(r.Jenis)}</td>
         <td class="br r">${comma(r.Tebal)}</td>
         <td class="br r">${comma(r.Lebar)}</td>
@@ -92,7 +92,7 @@ function buildSuratJalanST(rows, { printedBy = "" } = {}) {
         <td class="br c">${esc(r.UOMPanjang)}</td>
         <td class="br r">${int(r.JmlhBatang)}</td>
         <td class="br r">${dot(r.M3)}</td>
-        <td class="br r">${dot(r.Ton)}</td>
+        <td class="br r">${r.Ton == null ? "&nbsp;" : dot(r.Ton)}</td>
       </tr>`;
     })
     .join("");
@@ -134,10 +134,10 @@ function buildSuratJalanST(rows, { printedBy = "" } = {}) {
         <col style="width:12%"><col style="width:10%"><col style="width:24%"><col style="width:6%"><col style="width:6%">
         <col style="width:5%"><col style="width:7%"><col style="width:5%"><col style="width:7%"><col style="width:9%"><col style="width:9%">
       </colgroup>
-      <thead><tr><th>Tanggal</th><th>NoST</th><th>Jenis Kayu</th><th>Tebal</th><th>Lebar</th><th>UOM</th><th>Panjang</th><th>UOM</th><th>Pcs</th><th>m3</th><th>Ton</th></tr></thead>
+      <thead><tr><th>Tanggal</th><th>No. Label</th><th>Jenis Kayu</th><th>Tebal</th><th>Lebar</th><th>UOM</th><th>Panjang</th><th>UOM</th><th>Pcs</th><th>m3</th><th>Ton</th></tr></thead>
       <tbody>
         ${body}
-        <tr class="tot"><td colspan="9" class="r" style="border-right:none">Jumlah :</td><td class="r">${dot(totM3)}</td><td class="r">${dot(totTon)}</td></tr>
+        <tr class="tot"><td colspan="9" class="r" style="border-right:none">Jumlah :</td><td class="r">${dot(totM3)}</td><td class="r">${sorted.some((r) => r.Ton != null) ? dot(totTon) : "&nbsp;"}</td></tr>
       </tbody>
     </table>
   </body></html>`;

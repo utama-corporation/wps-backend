@@ -43,6 +43,16 @@ exports.getSpkList = async (_req, res) => {
   }
 };
 
+/* GET /api/penjualan/bj/buyer-list */
+exports.getBuyerList = async (_req, res) => {
+  try {
+    const data = await svc.getBuyerList();
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+};
+
 /* GET /api/penjualan/bj/lookup-bj/:noBJ */
 exports.lookupBJ = async (req, res) => {
   try {

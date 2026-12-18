@@ -311,11 +311,15 @@ function buildRejectSql(config, cols) {
     ? `CAST(ISNULL(R.M3, ${hitungM3}) AS DECIMAL(18,4))`
     : `CAST(${hitungM3} AS DECIMAL(18,4))`;
 
+  // Kolom jenis kayu baru ada setelah migrasi V17.
+  const adaJenis = hasCol(cols, t, "IdJenisKayu");
+
   return `
-    SELECT R.Tebal, R.Lebar, R.Panjang, R.JmlhBatang, ${m3} AS Kubik
+    SELECT ${adaJenis ? "J.Jenis" : "CAST(NULL AS VARCHAR(50)) AS Jenis"}, R.Tebal, R.Lebar, R.Panjang, R.JmlhBatang, ${m3} AS Kubik
     FROM ${t} R
+    ${adaJenis ? "LEFT JOIN MstJenisKayu J ON J.IdJenisKayu = R.IdJenisKayu" : ""}
     WHERE R.NoProduksi = @np
-    ORDER BY R.Tebal, R.Lebar, R.Panjang`;
+    ORDER BY ${adaJenis ? "J.Jenis, " : ""}R.Tebal, R.Lebar, R.Panjang`;
 }
 
 function collectTableNames(config) {

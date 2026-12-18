@@ -44,6 +44,13 @@ router.get(
   ctrl.getSusunList,
 );
 
+// GET /api/label/st/bongkar-stick?date= -> list bongkar stick per tanggal
+router.get(
+  "/label/st/bongkar-stick",
+  requirePermission("label_st:read"),
+  ctrl.getBongkarStickList,
+);
+
 // GET /api/label/st/by-date?date= -> output card per tanggal
 router.get(
   "/label/st/by-date",

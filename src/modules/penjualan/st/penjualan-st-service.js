@@ -650,10 +650,10 @@ async function getLabelInfo(rawLabel) {
   };
 }
 
-/* Data cetak Surat Jalan ST: sp_InvoiceSTSND (paritas CrPenjualan* di VB) */
+/* Data cetak Surat Jalan ST/WIP: sp_InvoiceSTWIP (ST + 6 proses WIP) */
 async function getInvoiceRows(noJual) {
   const pool = await poolPromise;
-  const r = await pool.request().input("NoJual", sql.VarChar(20), String(noJual || "").trim()).execute("sp_InvoiceSTSND");
+  const r = await pool.request().input("NoJual", sql.VarChar(20), String(noJual || "").trim()).execute("sp_InvoiceSTWIP");
   return r.recordset || [];
 }
 

@@ -15,6 +15,7 @@ const TIPE_CONFIG = {
       { table: "S4SProduksiInputST", col: "NoProduksi", nama: "Proses Produksi S4S" },
       { table: "AdjustmentInputST", col: "NoAdjustment", nama: "Adjustment ST" },
       { table: "BongkarSusunInputST", col: "NoBongkarSusun", nama: "Bongkar Susun" },
+      { table: "BongkarStickBongkaran_d", col: "NoBongkarStick", nama: "Bongkar Stick" },
     ],
   },
   R: {

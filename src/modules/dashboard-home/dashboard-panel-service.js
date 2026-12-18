@@ -194,7 +194,7 @@ async function penjualanBj(p) {
     INNER JOIN dbo.BJJual_d L ON L.NoBJJual = J.NoBJJual
     INNER JOIN dbo.BarangJadi_d D ON D.NoBJ = L.NoBJ
     LEFT JOIN dbo.MstSPK_h S ON S.NoSPK = J.NoSPK
-    LEFT JOIN dbo.MstBuyer B ON B.IdBuyer = S.IdBuyer
+    LEFT JOIN dbo.MstBuyer B ON B.IdBuyer = ISNULL(J.IdBuyer, S.IdBuyer)
     WHERE J.TglJual BETWEEN CAST(@f AS DATE) AND CAST(@t AS DATE)
     GROUP BY B.Buyer, B.IsExport`);
   const map = new Map();
@@ -223,7 +223,7 @@ async function exportBulanan(p) {
     INNER JOIN dbo.BJJual_d L ON L.NoBJJual = J.NoBJJual
     INNER JOIN dbo.BarangJadi_d D ON D.NoBJ = L.NoBJ
     INNER JOIN dbo.MstSPK_h S ON S.NoSPK = J.NoSPK
-    INNER JOIN dbo.MstBuyer B ON B.IdBuyer = S.IdBuyer AND B.IsExport = 1
+    INNER JOIN dbo.MstBuyer B ON B.IdBuyer = ISNULL(J.IdBuyer, S.IdBuyer) AND B.IsExport = 1
     WHERE J.TglJual BETWEEN CAST(@f AS DATE) AND CAST(@t AS DATE)
     GROUP BY CONVERT(varchar(7), J.TglJual, 23), B.Buyer`);
   const total = bulan.map(() => 0);

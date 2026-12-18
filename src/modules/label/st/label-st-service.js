@@ -292,6 +292,7 @@ async function getHeaderForEdit(noST) {
         ELSE C.NoPenerimaanST
       END AS NoKB_ST,
       C.NoBongkarSusun,
+      (SELECT TOP 1 bs.NoBongkarStick FROM BongkarStickHasil_d bs WHERE bs.NoST = A.NoST) AS NoBongkarStick,
       P.NoPenerimaanST AS NoPenerimaanSTPembelian,
       U.NoPenerimaanST AS NoPenerimaanSTUpah
     FROM ${MASTER_TABLE} A
@@ -474,6 +475,7 @@ async function deleteLabel(noST) {
   try {
     const tables = [
       "BongkarSusunOutputST",
+      "BongkarStickHasil_d",
       "STStick",
       DETAIL_TABLE,
       "PenerimaanSTPembelian_d",
@@ -592,6 +594,9 @@ function toIsBagusKulit(value) {
 async function createLabel(data) {
   // Validasi kru stick (Stick By + Jumlah Tingkat) sebelum apa pun ditulis.
   const upahKru = upahStick.parseUpahKru(data);
+  if (data.noBongkarStick && data.noBongkarSusun) {
+    throw Object.assign(new Error("Pilih salah satu: Bongkar Susun atau Bongkar Stick"), { statusCode: 400 });
+  }
   // Penerimaan pembelian ber-PO: jenis kayu terkunci ke PO penerimaan, tanggal label >= tanggal PO tertua.
   if (data.noPenerimaanSTPembelian) {
     await require("../../po-supplier-st/po-supplier-st-lock").assertLabelSesuaiPO({
@@ -696,6 +701,20 @@ async function createLabel(data) {
         INSERT INTO BongkarSusunOutputST (NoST, NoBongkarSusun)
         VALUES (@noST, @noBongkarSusun)
       `);
+    }
+
+    // Label output Bongkar Stick (keberadaan di tabel ini = penanda berasal dari bongkar stick).
+    if (data.noBongkarStick) {
+      const stickRes = await new sql.Request(transaction)
+        .input("noST", sql.VarChar(13), noST)
+        .input("noBongkarStick", sql.VarChar(26), data.noBongkarStick)
+        .query(`
+          INSERT INTO BongkarStickHasil_d (NoBongkarStick, NoST)
+          SELECT NoBongkarStick, @noST FROM BongkarStick_h WHERE NoBongkarStick = @noBongkarStick
+        `);
+      if (!stickRes.rowsAffected?.[0]) {
+        throw Object.assign(new Error(`Bongkar Stick ${data.noBongkarStick} tidak ditemukan`), { statusCode: 400 });
+      }
     }
 
     // Link penerimaan ST pembelian (paritas tablet labelVersion 1)
@@ -843,6 +862,15 @@ async function getSusunList(date) {
     ORDER BY NoBongkarSusun DESC
   `);
 
+  return result.recordset;
+}
+
+/** No Bongkar Stick pada satu tanggal (pilihan di form label). */
+async function getBongkarStickList(date) {
+  const pool = await poolPromise;
+  const result = await pool.request().input("date", sql.Date, date).query(`
+    SELECT NoBongkarStick FROM BongkarStick_h WHERE Tanggal = @date ORDER BY NoBongkarStick DESC
+  `);
   return result.recordset;
 }
 
@@ -1001,6 +1029,7 @@ module.exports = {
   getMasters,
   getTellyDefault,
   getSusunList,
+  getBongkarStickList,
   getOutputByDate,
   incrementPrintStatus,
   resetPrintStatus,

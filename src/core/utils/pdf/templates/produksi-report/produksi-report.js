@@ -151,6 +151,7 @@ function buildAfkirTable(rows, total) {
 
   const body = rows.map(
     (r) => `<tr>
+        <td>${esc(r.Jenis || "-")}</td>
         <td class="num">${esc(fmtNumId(r.Tebal, 1))}</td>
         <td class="num">${esc(fmtNumId(r.Lebar, 1))}</td>
         <td class="num">${esc(fmtNumId(r.Panjang, 1))}</td>
@@ -162,7 +163,7 @@ function buildAfkirTable(rows, total) {
   const foot = `
     <tfoot>
       <tr>
-        <td colspan="3">TOTAL</td>
+        <td colspan="4">TOTAL</td>
         <td class="num">${esc(fmtNumId(total.batang, 0))}</td>
         <td class="num">${esc(fmtNumId(total.kubik, 4))}</td>
       </tr>
@@ -171,6 +172,7 @@ function buildAfkirTable(rows, total) {
   return `<table class="grid">
     <thead>
       <tr>
+        <th>Jenis</th>
         <th class="num">Tebal</th>
         <th class="num">Lebar</th>
         <th class="num">Panjang</th>

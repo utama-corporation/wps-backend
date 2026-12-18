@@ -20,11 +20,12 @@ async function getAll({ search, topRow }) {
       A.NoBJJual,
       A.TglJual,
       A.NoSPK,
+      C.IdBuyer,
       C.Buyer,
       A.Keterangan
     FROM BJJual_h A
     INNER JOIN MstSPK_h B ON B.NoSPK = A.NoSPK
-    INNER JOIN MstBuyer C ON C.IdBuyer = B.IdBuyer
+    INNER JOIN MstBuyer C ON C.IdBuyer = ISNULL(A.IdBuyer, B.IdBuyer)
     ${where}
     ORDER BY A.NoBJJual DESC
   `);
@@ -79,10 +80,23 @@ async function getSpkList() {
   const pool = await poolPromise;
   const req = pool.request();
   const result = await req.query(`
-    SELECT A.NoSPK, B.Buyer
+    SELECT A.NoSPK, A.IdBuyer, B.Buyer
     FROM MstSPK_h A
     INNER JOIN MstBuyer B ON B.IdBuyer = A.IdBuyer
     ORDER BY A.NoSPK DESC
+  `);
+  return result.recordset;
+}
+
+/* ============================================================
+ * GET BUYER LIST (for combo)
+ * ==========================================================*/
+async function getBuyerList() {
+  const pool = await poolPromise;
+  const result = await pool.request().query(`
+    SELECT IdBuyer, Buyer
+    FROM MstBuyer
+    ORDER BY Buyer ASC
   `);
   return result.recordset;
 }
@@ -123,7 +137,7 @@ async function lookupBJ(noBJ) {
       FROM BJJual_d X
       INNER JOIN BJJual_h A ON A.NoBJJual = X.NoBJJual
       INNER JOIN MstSPK_h B ON B.NoSPK = A.NoSPK
-      INNER JOIN MstBuyer C ON C.IdBuyer = B.IdBuyer
+      INNER JOIN MstBuyer C ON C.IdBuyer = ISNULL(A.IdBuyer, B.IdBuyer)
       WHERE X.NoBJ = @noBJ
     `);
     if (checkUsed.recordset.length > 0) {
@@ -152,10 +166,12 @@ async function createBJJual(data) {
     req.input("tglJual", sql.Date, data.tglJual || new Date());
     req.input("noSPK", sql.VarChar(50), data.noSPK);
     req.input("keterangan", sql.VarChar(200), data.keterangan || null);
+    // NULL = mengikuti buyer SPK.
+    req.input("idBuyer", sql.Int, data.idBuyer || null);
 
     await req.query(`
-      INSERT INTO BJJual_h (NoBJJual, TglJual, NoSPK, Keterangan)
-      VALUES (@noBJJual, @tglJual, @noSPK, @keterangan)
+      INSERT INTO BJJual_h (NoBJJual, TglJual, NoSPK, Keterangan, IdBuyer)
+      VALUES (@noBJJual, @tglJual, @noSPK, @keterangan, @idBuyer)
     `);
 
     if (data.details && Array.isArray(data.details)) {
@@ -224,9 +240,12 @@ async function updateBJJual(noBJJual, data) {
     updReq.input("tglJual", sql.Date, data.tglJual || new Date());
     updReq.input("noSPK", sql.VarChar(50), data.noSPK);
     updReq.input("keterangan", sql.VarChar(200), data.keterangan || null);
+    // Klien lama tidak mengirim idBuyer: nilai tersimpan jangan ditimpa.
+    const setBuyer = data.idBuyer === undefined ? "" : ", IdBuyer = @idBuyer";
+    updReq.input("idBuyer", sql.Int, data.idBuyer || null);
     await updReq.query(`
       UPDATE BJJual_h
-      SET TglJual = @tglJual, NoSPK = @noSPK, Keterangan = @keterangan
+      SET TglJual = @tglJual, NoSPK = @noSPK, Keterangan = @keterangan${setBuyer}
       WHERE NoBJJual = @noBJJual
     `);
 
@@ -353,7 +372,7 @@ async function scanBJ(noBJJual, noBJ, tglJual, user) {
       FROM BJJual_d X
       INNER JOIN BJJual_h A ON A.NoBJJual = X.NoBJJual
       INNER JOIN MstSPK_h B ON B.NoSPK = A.NoSPK
-      INNER JOIN MstBuyer C ON C.IdBuyer = B.IdBuyer
+      INNER JOIN MstBuyer C ON C.IdBuyer = ISNULL(A.IdBuyer, B.IdBuyer)
       WHERE X.NoBJ = @noBJ AND X.NoBJJual <> @noBJJual
     `);
     if (soldResult.recordset.length > 0) {
@@ -411,6 +430,7 @@ module.exports = {
   getDetail,
   generateNo,
   getSpkList,
+  getBuyerList,
   lookupBJ,
   createBJJual,
   updateBJJual,

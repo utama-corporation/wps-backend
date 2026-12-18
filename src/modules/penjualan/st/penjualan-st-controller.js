@@ -113,7 +113,7 @@ exports.pdf = async (req, res) => {
     const noJual = String(req.params.noJual || "").trim();
     const rows = await svc.getInvoiceRows(noJual);
     if (!rows.length) {
-      return res.status(404).json({ success: false, message: "Data penjualan ST tidak ditemukan / belum ada label ST" });
+      return res.status(404).json({ success: false, message: "Data penjualan tidak ditemukan / belum ada label" });
     }
     const { html, options } = buildSuratJalanST(rows, { printedBy: req.username || "" });
     const pdf = await generateReportPdf(html, options);

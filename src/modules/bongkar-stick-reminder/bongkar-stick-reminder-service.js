@@ -2,8 +2,8 @@ const { sql, poolPromise } = require("../../core/config/db");
 
 /* ============================================================
  * Bongkar Stick Reminder (modul baru, belum ada padanan desktop).
- * ST hidup (DateUsage NULL) yang masih bersusun stick (IsSticked = 1)
- * dan sudah keluar KD. Umur dihitung dari KD_h.TglKeluar terbaru.
+ * ST hidup (DateUsage NULL) yang masih bersusun stick dan sudah keluar KD (umur dari KD_h.TglKeluar
+ * terbaru), ditambah label hasil Bongkar Stick (umur dari BongkarStick_h.Tanggal).
  * Status: >= CriticalDays -> critical, >= WarningDays -> warning.
  * Threshold disimpan di BongkarStickReminderSetting (bukan hardcoded).
  * ==========================================================*/
@@ -50,13 +50,22 @@ async function getList() {
       k.Jenis AS JenisKayu,
       h.DateCreate,
       kd.TglKeluar,
-      DATEDIFF(DAY, kd.TglKeluar, GETDATE()) AS SudahBerapaHari,
+      bs.NoBongkarStick,
+      bs.TglBongkarStick,
+      -- Label hasil bongkar stick dihitung dari tanggal bongkar stick; selain itu dari keluar KD.
+      DATEDIFF(DAY, ISNULL(bs.TglBongkarStick, kd.TglKeluar), GETDATE()) AS SudahBerapaHari,
       ISNULL(d.JmlBaris, 0)   AS JmlBaris,
       ISNULL(d.JmlBatang, 0)  AS JmlBatang,
       h.IdLokasi,
       CAST(ISNULL(f.IsGoingToBeUsed, 0) AS BIT) AS IsGoingToBeUsed
     FROM dbo.ST_h h
-    CROSS APPLY (
+    OUTER APPLY (
+      SELECT TOP 1 bh.NoBongkarStick, bh.Tanggal AS TglBongkarStick
+      FROM dbo.BongkarStickHasil_d bd
+      INNER JOIN dbo.BongkarStick_h bh ON bh.NoBongkarStick = bd.NoBongkarStick
+      WHERE bd.NoST = h.NoST
+    ) bs
+    OUTER APPLY (
       SELECT MAX(kh.TglKeluar) AS TglKeluar
       FROM dbo.KD_d kdd
       INNER JOIN dbo.KD_h kh ON kh.NoProcKD = kdd.NoProcKD
@@ -69,8 +78,10 @@ async function getList() {
     LEFT JOIN dbo.MstJenisKayu k ON k.IdJenisKayu = h.IdJenisKayu
     LEFT JOIN dbo.BongkarStickReminderFlag f ON f.NoST = h.NoST
     WHERE h.DateUsage IS NULL
-      AND h.IsSticked = 0
-      AND kd.TglKeluar IS NOT NULL
+      AND (
+        bs.TglBongkarStick IS NOT NULL
+        OR (h.IsSticked = 0 AND kd.TglKeluar IS NOT NULL)
+      )
     ORDER BY SudahBerapaHari DESC, h.NoST ASC
   `);
 
@@ -79,6 +90,8 @@ async function getList() {
     jenis: r.JenisKayu ?? null,
     dateCreate: r.DateCreate,
     tglKeluar: r.TglKeluar,
+    noBongkarStick: r.NoBongkarStick ?? null,
+    tglBongkarStick: r.TglBongkarStick ?? null,
     sudahBerapaHari: r.SudahBerapaHari,
     jmlBaris: r.JmlBaris,
     jmlBatang: r.JmlBatang,

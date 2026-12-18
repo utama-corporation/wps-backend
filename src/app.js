@@ -109,6 +109,7 @@ const penerimaanStSawmillRoutes = require('./modules/penerimaan-st-sawmill/pener
 const penjualanBjRoutes = require('./modules/penjualan/barangjadi/penjualan-bj-routes');
 const penjualanStRoutes = require('./modules/penjualan/st/penjualan-st-routes');
 const bongkarSusunRoutes = require('./modules/bongkar-susun/bongkar-susun-routes');
+const bongkarStickRoutes = require('./modules/bongkar-stick/bongkar-stick-routes');
 const gradeAbcRoutes = require('./modules/grade-abc/grade-abc-routes');
 const nyangkutManageRoutes = require('./modules/nyangkut/nyangkut-manage-routes');
 const laporanRoutes = require('./modules/laporan/laporan-routes');
@@ -241,6 +242,7 @@ app.use("/api", penerimaanStSawmillRoutes);
 app.use("/api", penjualanBjRoutes);
 app.use("/api", penjualanStRoutes);
 app.use("/api", bongkarSusunRoutes);
+app.use("/api", bongkarStickRoutes);
 app.use("/api", gradeAbcRoutes);
 app.use("/api", nyangkutManageRoutes);
 app.use("/api/laporan/pengupahan", laporanPengupahanRoutes);

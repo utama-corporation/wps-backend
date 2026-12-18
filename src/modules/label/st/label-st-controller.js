@@ -411,6 +411,20 @@ function computeTotals(details, idUOMTblLebar) {
 /**
  * GET /api/label/st/susun?date=yyyy-MM-dd -> list BongkarSusun per tanggal
  */
+exports.getBongkarStickList = async (req, res) => {
+  try {
+    const date = String(req.query.date || "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      return res.status(400).json({ success: false, message: "date wajib (YYYY-MM-DD)" });
+    }
+    const data = await labelStService.getBongkarStickList(date);
+    return res.json({ success: true, message: "List bongkar stick berhasil diambil", data });
+  } catch (err) {
+    console.error("ST BongkarStick Error:", err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
 exports.getSusunList = async (req, res) => {
   try {
     const date = String(req.query.date || "").trim();
