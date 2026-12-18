@@ -17,8 +17,9 @@
  * atau BELAH tanpa checklist tetap Bagus.
  *
  * Kubik mengikuti SPWps_LapProduksi* (dipotong 4 desimal per baris detail).
- * Tabel reject tidak menyimpan nomor label, SPK, dan jenis kayu. Jenisnya diambil
- * dari label output produksi yang sama; SPK-nya ikut produksi bila hanya satu SPK,
+ * Tabel reject tidak menyimpan nomor label dan SPK. Jenis kayu dan grade dari reject
+ * itu sendiri (dialog Reject); reject lama tanpa jenis memakai jenis label output
+ * produksi yang sama; SPK-nya ikut produksi bila hanya satu SPK,
  * selain itu masuk "Tanpa SPK" (tidak diberi persentase).
  */
 const moment = require("moment");
@@ -82,10 +83,12 @@ function prosesSql(p) {
   WITH X AS (
     ${p.outputs.map((o) => outputSql(p.prefix, o)).join("\n    UNION ALL\n")}
     UNION ALL
-    SELECT P.NoProduksi, P.Tanggal, 'Afkir', NULL, NULL, NULL, NULL, R.Tebal, R.Lebar, R.Panjang, R.JmlhBatang,
+    SELECT P.NoProduksi, P.Tanggal, 'Afkir', NULL, NULL, RJ.Jenis, RG.NamaGrade, R.Tebal, R.Lebar, R.Panjang, R.JmlhBatang,
            ISNULL(R.M3, ROUND(R.Tebal*R.Lebar*R.Panjang*R.JmlhBatang/1000000000 * ${faktor("R")}, 4, 1))
     FROM dbo.${p.prefix}_h P
     INNER JOIN dbo.${p.prefix}_Reject R ON R.NoProduksi = P.NoProduksi
+    LEFT JOIN dbo.MstJenisKayu RJ ON RJ.IdJenisKayu = R.IdJenisKayu
+    LEFT JOIN dbo.MstGrade RG ON RG.IdGrade = R.IdGrade
     WHERE P.Tanggal BETWEEN @awal AND @akhir
   )
   SELECT NoProduksi, CONVERT(varchar(10), Tanggal, 23) AS Tanggal, Kelompok, NoLabel, RTRIM(NoSPK) AS NoSPK, RTRIM(Jenis) AS Jenis, RTRIM(Grade) AS Grade,
