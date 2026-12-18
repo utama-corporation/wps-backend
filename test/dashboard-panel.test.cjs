@@ -108,6 +108,8 @@ console.error = () => {};
       Object.keys(op).filter((k) => op[k]),
       ["penjualanBj", "exportBulanan"],
     );
+    const kpi = svc.needs(new Set(["kpi:read"]));
+    assert.deepEqual(Object.keys(kpi).filter((k) => kpi[k]), ["kualitas"]);
     console.log("PASS izin: panel hanya untuk yang berizin");
   }
 
@@ -115,6 +117,9 @@ console.error = () => {};
   {
     svc.clearCache();
     const r = await svc.getPanels({ permissions: new Set(["*"]), range: 30, today: new Date(2026, 11, 15) });
+    // Kualitas: 7 proses urut S4S s/d Packing, empat kelompok urut Bagus s/d Afkir.
+    assert.deepEqual(r.kualitas.data.map((x) => x.nama), ["S4S", "Finger Joint", "Moulding", "Laminating", "Cross Cut Akhir", "Sanding", "Packing"]);
+    assert.deepEqual(r.kualitas.data[0].kelompok.map((k) => k.nama), ["Bagus", "Reproses", "Repair", "Afkir"]);
     assert.deepEqual(r.kbJenis.data, {
       total: 5,
       items: [

@@ -9,6 +9,8 @@ const { periods, saldoKbSekarang, RANGES } = require("./dashboard-home-service")
  *  - kbJenis   : saldo kayu bulat per jenis saat ini, termasuk penerimaan hari ini.
  *  - racip     : saldo racipan per jenis hari ini (rumus snapshot SO Racipan
  *                = laporan Mutasi Racipan Detail, kolom Akhir).
+ *  - kualitas  : kubik output Bagus/Reproses/Repair/Afkir per proses produksi pada
+ *                rentang terpilih (rumus Laporan Reproses dan Repair), urut proses.
  *  - kd        : status 10 ruang KD hari ini (rumus Dashboard Sawmill) dan ton
  *                isinya (rumus SP_LapRekapKamarKD).
  *  - spk       : SPK aktif (MstSPK_h.Enable = 1) dan yang terbaru.
@@ -277,7 +279,33 @@ async function stockOpname() {
   }));
 }
 
-const SOURCES = { kbJenis, racip, kd, spk, penjualanLokal, penjualanBj, exportBulanan, stockOpname };
+const KELOMPOK_KUALITAS = ["Bagus", "Reproses", "Repair", "Afkir"];
+
+/** Output per proses (S4S s/d Packing) dibagi empat kelompok, dalam m3. */
+async function kualitas(p) {
+  // Dimuat di sini supaya modul laporan (puppeteer) tidak ikut termuat bila panel ini tidak diminta.
+  const { PROSES, prosesSql } = require("../laporan/reproses-repair-report");
+  const pool = await poolPromise;
+  return Promise.all(
+    Object.entries(PROSES).map(async ([key, proses]) => {
+      const res = await pool
+        .request()
+        .input("awal", sql.Date, p.from)
+        .input("akhir", sql.Date, p.to)
+        .query(prosesSql(proses));
+      const kubik = Object.fromEntries(KELOMPOK_KUALITAS.map((k) => [k, 0]));
+      for (const r of res.recordset) kubik[r.Kelompok] = (kubik[r.Kelompok] || 0) + (Number(r.Kubik) || 0);
+      return {
+        key,
+        nama: proses.nama,
+        total: round(Object.values(kubik).reduce((a, b) => a + b, 0)),
+        kelompok: KELOMPOK_KUALITAS.map((nama) => ({ nama, m3: round(kubik[nama]) })),
+      };
+    }),
+  );
+}
+
+const SOURCES = { kualitas, kbJenis, racip, kd, spk, penjualanLokal, penjualanBj, exportBulanan, stockOpname };
 
 /* ---------------- cache ---------------- */
 
@@ -308,6 +336,7 @@ function needs(perms) {
     penjualanBj: can(perms, "penjualan_bj:read"),
     exportBulanan: can(perms, "penjualan_bj:read"),
     stockOpname: can(perms, "stock_opname:read"),
+    kualitas: can(perms, "dashboard_sawmill:read", "kpi:read", "laporan:read", "laporan:management:read"),
   };
 }
 
