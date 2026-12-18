@@ -5,10 +5,12 @@ const assert = require("node:assert/strict");
 
 const root = path.resolve(__dirname, "..");
 const queries = [];
+const kualitasInputs = [];
 let failOn = null;
 
 class Request {
-  input() {
+  input(k, _t, v) {
+    if (k === "awal" || k === "akhir") kualitasInputs.push([k, v]);
     return this;
   }
   async query(q) {
@@ -116,7 +118,14 @@ console.error = () => {};
   // Semua panel: bentuk data.
   {
     svc.clearCache();
+    kualitasInputs.length = 0;
     const r = await svc.getPanels({ permissions: new Set(["*"]), range: 30, today: new Date(2026, 11, 15) });
+    // Kualitas hanya kemarin (today 15 Des 2026 -> to 14 Des 2026), walau range 30.
+    assert.equal(kualitasInputs.length, 14, "7 proses x (awal, akhir)");
+    assert.ok(
+      kualitasInputs.every(([k, v]) => v === "2026-12-14"),
+      `awal/akhir kualitas harus kemarin semua: ${JSON.stringify(kualitasInputs)}`,
+    );
     // Kualitas: 7 proses urut S4S s/d Packing, empat kelompok urut Bagus s/d Afkir.
     assert.deepEqual(r.kualitas.data.map((x) => x.nama), ["S4S", "Finger Joint", "Moulding", "Laminating", "Cross Cut Akhir", "Sanding", "Packing"]);
     assert.deepEqual(r.kualitas.data[0].kelompok.map((k) => k.nama), ["Bagus", "Reproses", "Repair", "Afkir"]);

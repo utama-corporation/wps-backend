@@ -9,8 +9,9 @@ const { periods, saldoKbSekarang, RANGES } = require("./dashboard-home-service")
  *  - kbJenis   : saldo kayu bulat per jenis saat ini, termasuk penerimaan hari ini.
  *  - racip     : saldo racipan per jenis hari ini (rumus snapshot SO Racipan
  *                = laporan Mutasi Racipan Detail, kolom Akhir).
- *  - kualitas  : kubik output Bagus/Reproses/Repair/Afkir per proses produksi pada
- *                rentang terpilih (rumus Laporan Reproses dan Repair), urut proses.
+ *  - kualitas  : kubik output Bagus/Reproses/Repair/Afkir per proses produksi hari
+ *                kemarin saja, hari lengkap terakhir (p.to dari periods()),
+ *                tidak ikut `range` (rumus Laporan Reproses dan Repair), urut proses.
  *  - kd        : status 10 ruang KD hari ini (rumus Dashboard Sawmill) dan ton
  *                isinya (rumus SP_LapRekapKamarKD).
  *  - spk       : SPK aktif (MstSPK_h.Enable = 1) dan yang terbaru.
@@ -281,7 +282,8 @@ async function stockOpname() {
 
 const KELOMPOK_KUALITAS = ["Bagus", "Reproses", "Repair", "Afkir"];
 
-/** Output per proses (S4S s/d Packing) dibagi empat kelompok, dalam m3. */
+/** Output per proses (S4S s/d Packing) dibagi empat kelompok, dalam m3.
+ *  Hanya kemarin (p.to = hari terakhir periode menurut periods()), tidak ikut range. */
 async function kualitas(p) {
   // Dimuat di sini supaya modul laporan (puppeteer) tidak ikut termuat bila panel ini tidak diminta.
   const { PROSES, prosesSql } = require("../laporan/reproses-repair-report");
@@ -290,7 +292,7 @@ async function kualitas(p) {
     Object.entries(PROSES).map(async ([key, proses]) => {
       const res = await pool
         .request()
-        .input("awal", sql.Date, p.from)
+        .input("awal", sql.Date, p.to)
         .input("akhir", sql.Date, p.to)
         .query(prosesSql(proses));
       const kubik = Object.fromEntries(KELOMPOK_KUALITAS.map((k) => [k, 0]));
@@ -312,7 +314,8 @@ const SOURCES = { kualitas, kbJenis, racip, kd, spk, penjualanLokal, penjualanBj
 const cache = new Map();
 
 function cached(name, range, p, now = Date.now()) {
-  const key = `${name}:${range}:${p.today}`;
+  // Kualitas hanya kemarin, jadi kunci cache-nya tidak bergantung pada range.
+  const key = `${name}:${name === "kualitas" ? 0 : range}:${p.today}`;
   const hit = cache.get(key);
   if (hit && now - hit.at < CACHE_MS) return hit.promise;
   const promise = SOURCES[name](p);
