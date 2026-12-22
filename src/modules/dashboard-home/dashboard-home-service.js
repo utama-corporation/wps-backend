@@ -178,9 +178,31 @@ async function kd(p) {
   };
 }
 
-/** Tren harian: bahan baku masuk vs sawn timber dihasilkan (ton). */
+/** Jenis kayu bulat yang diterima per tanggal (ton), terbanyak dulu. */
+async function trendJenis(p) {
+  const r = await request({ f: p.from, t: p.to });
+  const res = await r.query(`
+    SELECT CONVERT(varchar(10), A.DateCreate, 23) AS date,
+           ISNULL(E.Jenis, 'Tanpa jenis') AS jenis, ISNULL(SUM(${BB_TON}), 0) AS ton
+    FROM KayuBulat_h A
+    LEFT JOIN KayuBulat_d B ON B.NoKayuBulat = A.NoKayuBulat
+    LEFT JOIN KayuBulatKG_d D ON D.NoKayuBulat = A.NoKayuBulat
+    LEFT JOIN MstJenisKayu E ON E.IdJenisKayu = A.IdJenisKayu
+    WHERE A.DateCreate BETWEEN CAST(@f AS DATE) AND CAST(@t AS DATE)
+      AND A.IdSupplier != ${ID_SUPPLIER_DIKECUALIKAN}
+    GROUP BY A.DateCreate, ISNULL(E.Jenis, 'Tanpa jenis')
+    ORDER BY A.DateCreate, ton DESC
+  `);
+  const map = {};
+  for (const x of res.recordset) (map[x.date] ||= []).push({ jenis: x.jenis, ton: round(x.ton) });
+  return map;
+}
+
+/** Tren harian: bahan baku masuk (beserta jenisnya) vs sawn timber dihasilkan (ton). */
 async function trend(p) {
   const r = await request({ f: p.from, t: p.to });
+  const jenisPromise = trendJenis(p);
+  jenisPromise.catch(() => {}); // galatnya tetap dilempar saat di-await di bawah
   const res = await r.query(`
     DECLARE @from DATE = CAST(@f AS DATE);
     DECLARE @to DATE = CAST(@t AS DATE);
@@ -211,7 +233,13 @@ async function trend(p) {
     ORDER BY Hari.Tgl
     OPTION (MAXRECURSION 400)
   `);
-  return res.recordset.map((x) => ({ date: x.date, bb_ton: round(x.bb_ton), st_ton: round(x.st_ton) }));
+  const jenis = await jenisPromise;
+  return res.recordset.map((x) => ({
+    date: x.date,
+    bb_ton: round(x.bb_ton),
+    st_ton: round(x.st_ton),
+    bb_jenis: jenis[x.date] || [],
+  }));
 }
 
 const BUCKETS = `
