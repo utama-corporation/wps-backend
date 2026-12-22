@@ -684,6 +684,9 @@ async function getLabelInfo(rawLabel) {
 }
 
 module.exports = {
+  TIPE_CONFIG,
+  TIPE_URUT,
+  configByLabel,
   getAll,
   getDetail,
   createHeader,

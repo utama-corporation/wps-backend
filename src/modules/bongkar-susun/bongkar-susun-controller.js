@@ -1,4 +1,5 @@
 const svc = require("./bongkar-susun-service");
+const outputSvc = require("./bongkar-susun-output-service");
 
 const fail = (res, err) => res.status(err.status || 500).json({ success: false, message: err.message });
 
@@ -69,6 +70,30 @@ exports.saveDetail = async (req, res) => {
   try {
     const result = await svc.saveDetail(req.params.no, req.body || {}, req.username);
     res.json({ success: true, data: result, message: result.message });
+  } catch (err) {
+    fail(res, err);
+  }
+};
+
+/* POST /api/bongkar-susun/:no/alokasi — sisa batang per ukuran, tanpa menulis */
+exports.alokasi = async (req, res) => {
+  try {
+    const data = await outputSvc.alokasi(req.params.no, req.body || {});
+    res.json({ success: true, data });
+  } catch (err) {
+    fail(res, err);
+  }
+};
+
+/* POST /api/bongkar-susun/:no/save-output — input baru + label output sekaligus */
+exports.saveOutput = async (req, res) => {
+  try {
+    const data = await outputSvc.simpan(req.params.no, req.body || {}, {
+      user: req.username,
+      idUsername: req.idUsername,
+      izin: req.userPermissions,
+    });
+    res.json({ success: true, data, message: `Berhasil menyimpan ${data.label.length} label output` });
   } catch (err) {
     fail(res, err);
   }
