@@ -68,6 +68,8 @@ function load({ failProduksi = false } = {}) {
         ? db
         : n.includes("dashboard-sawmill-service")
           ? sawmill
+          : n.includes("pen-kayu-bulat-report")
+            ? { ketOf: () => "STD" }
           : n.includes("dashboard-sawmill-sql")
             ? require(path.join(root, "src/modules/dashboard-sawmill/dashboard-sawmill-sql.js"))
             : require(n),

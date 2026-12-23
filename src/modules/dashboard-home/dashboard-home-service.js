@@ -1,5 +1,6 @@
 const { sql, poolPromise } = require("../../core/config/db");
 const sawmill = require("../dashboard-sawmill/dashboard-sawmill-service");
+const { ketOf } = require("../pen-kayu-bulat/pen-kayu-bulat-report");
 const { ST_TON_FLOOR, ID_SUPPLIER_DIKECUALIKAN } = require("../dashboard-sawmill/dashboard-sawmill-sql");
 
 /* ============================================================
@@ -178,31 +179,74 @@ async function kd(p) {
   };
 }
 
-/** Jenis kayu bulat yang diterima per tanggal (ton), terbanyak dulu. */
-async function trendJenis(p) {
+const URUT_GRADE = ["AFKIR", "MC", "STD"];
+
+/**
+ * Grade ringkas satu baris penerimaan. Rambung memakai MstGradeKB; kayu lain
+ * memakai aturan laporan penerimaan (ketOf). MC-MATA dan MC-BKG masuk MC,
+ * STD-BKG masuk STD; grade lain (mis. SAMSAM) tampil dengan namanya sendiri.
+ */
+function gradeKb(r) {
+  if (r.gradeKg) return r.gradeKg.replace(/^RAMBUNG\s*-\s*/i, "").trim().toUpperCase();
+  const ket = ketOf(r.IdPengukuran, r);
+  return ket.includes("AFKIR") ? "AFKIR" : ket.includes("MC") ? "MC" : "STD";
+}
+
+/** Rincian bahan baku per tanggal (ton): per grade dan per jenis kayu. */
+async function trendRincian(p) {
   const r = await request({ f: p.from, t: p.to });
+  // Aturan grade hanya membedakan luas penampang 9 dan 16, jadi cukup batasnya.
   const res = await r.query(`
-    SELECT CONVERT(varchar(10), A.DateCreate, 23) AS date,
-           ISNULL(E.Jenis, 'Tanpa jenis') AS jenis, ISNULL(SUM(${BB_TON}), 0) AS ton
-    FROM KayuBulat_h A
-    LEFT JOIN KayuBulat_d B ON B.NoKayuBulat = A.NoKayuBulat
-    LEFT JOIN KayuBulatKG_d D ON D.NoKayuBulat = A.NoKayuBulat
-    LEFT JOIN MstJenisKayu E ON E.IdJenisKayu = A.IdJenisKayu
-    WHERE A.DateCreate BETWEEN CAST(@f AS DATE) AND CAST(@t AS DATE)
-      AND A.IdSupplier != ${ID_SUPPLIER_DIKECUALIKAN}
-    GROUP BY A.DateCreate, ISNULL(E.Jenis, 'Tanpa jenis')
-    ORDER BY A.DateCreate, ton DESC
+    SELECT date, jenis, gradeKg, IdPengukuran, IsAfkir, IsMC, IsMCMata, IsBangkang,
+           Tebal, 1 AS Lebar, SUM(ton) AS ton
+    FROM (
+      SELECT CONVERT(varchar(10), A.DateCreate, 23) AS date,
+             ISNULL(E.Jenis, 'Tanpa jenis') AS jenis,
+             CASE WHEN E.Singkatan = 'RB' THEN G.NamaGrade END AS gradeKg,
+             A.IdPengukuran, B.IsAfkir, B.IsMC, B.IsMCMata, B.IsBangkang,
+             CASE WHEN B.Tebal * B.Lebar >= 16 THEN 16
+                  WHEN B.Tebal * B.Lebar >= 9 THEN 9 ELSE 0 END AS Tebal,
+             ${BB_TON} AS ton
+      FROM KayuBulat_h A
+      LEFT JOIN KayuBulat_d B ON B.NoKayuBulat = A.NoKayuBulat
+      LEFT JOIN KayuBulatKG_d D ON D.NoKayuBulat = A.NoKayuBulat
+      LEFT JOIN MstGradeKB G ON G.IdGradeKB = D.IdGradeKB
+      LEFT JOIN MstJenisKayu E ON E.IdJenisKayu = A.IdJenisKayu
+      WHERE A.DateCreate BETWEEN CAST(@f AS DATE) AND CAST(@t AS DATE)
+        AND A.IdSupplier != ${ID_SUPPLIER_DIKECUALIKAN}
+    ) X
+    WHERE ton IS NOT NULL
+    GROUP BY date, jenis, gradeKg, IdPengukuran, IsAfkir, IsMC, IsMCMata, IsBangkang, Tebal
   `);
+  return rincianKb(res.recordset);
+}
+
+/** Baris penerimaan -> { tanggal: { grade: [...], jenis: [...] } }; Afkir, MC, STD selalu ada. */
+function rincianKb(rows) {
   const map = {};
-  for (const x of res.recordset) (map[x.date] ||= []).push({ jenis: x.jenis, ton: round(x.ton) });
+  for (const x of rows) {
+    const hari = (map[x.date] ||= { grade: Object.fromEntries(URUT_GRADE.map((g) => [g, 0])), jenis: {} });
+    const grade = gradeKb(x);
+    hari.grade[grade] = (hari.grade[grade] || 0) + Number(x.ton);
+    hari.jenis[x.jenis] = (hari.jenis[x.jenis] || 0) + Number(x.ton);
+  }
+  const urut = (g) => (URUT_GRADE.includes(g) ? URUT_GRADE.indexOf(g) : URUT_GRADE.length);
+  for (const hari of Object.values(map)) {
+    hari.grade = Object.entries(hari.grade)
+      .map(([grade, ton]) => ({ grade, ton: round(ton) }))
+      .sort((a, b) => urut(a.grade) - urut(b.grade) || b.ton - a.ton);
+    hari.jenis = Object.entries(hari.jenis)
+      .map(([jenis, ton]) => ({ jenis, ton: round(ton) }))
+      .sort((a, b) => b.ton - a.ton);
+  }
   return map;
 }
 
-/** Tren harian: bahan baku masuk (beserta jenisnya) vs sawn timber dihasilkan (ton). */
+/** Tren harian: bahan baku masuk (beserta grade dan jenisnya) vs sawn timber dihasilkan (ton). */
 async function trend(p) {
   const r = await request({ f: p.from, t: p.to });
-  const jenisPromise = trendJenis(p);
-  jenisPromise.catch(() => {}); // galatnya tetap dilempar saat di-await di bawah
+  const rincianPromise = trendRincian(p);
+  rincianPromise.catch(() => {}); // galatnya tetap dilempar saat di-await di bawah
   const res = await r.query(`
     DECLARE @from DATE = CAST(@f AS DATE);
     DECLARE @to DATE = CAST(@t AS DATE);
@@ -233,12 +277,14 @@ async function trend(p) {
     ORDER BY Hari.Tgl
     OPTION (MAXRECURSION 400)
   `);
-  const jenis = await jenisPromise;
+  const rincian = await rincianPromise;
   return res.recordset.map((x) => ({
     date: x.date,
     bb_ton: round(x.bb_ton),
     st_ton: round(x.st_ton),
-    bb_jenis: jenis[x.date] || [],
+    bb_grade: rincian[x.date]?.grade || [],
+    // Dipakai tablet 2.0.74; versi sesudahnya memakai bb_grade.
+    bb_jenis: rincian[x.date]?.jenis || [],
   }));
 }
 
@@ -478,4 +524,4 @@ async function getHome({ permissions, range, today = new Date() }) {
   };
 }
 
-module.exports = { getHome, saldoKbSekarang, periods, pct, RANGES, clearCache };
+module.exports = { getHome, rincianKb, saldoKbSekarang, periods, pct, RANGES, clearCache };

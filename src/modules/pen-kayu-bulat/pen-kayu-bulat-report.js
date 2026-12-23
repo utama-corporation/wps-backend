@@ -346,4 +346,4 @@ async function generatePdf(jenis, no, username) {
   }
 }
 
-module.exports = { generatePdf, buildHtml, JENIS };
+module.exports = { generatePdf, buildHtml, JENIS, ketOf };
