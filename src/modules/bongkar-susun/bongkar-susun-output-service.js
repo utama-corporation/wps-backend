@@ -133,8 +133,11 @@ async function hitungKelompok(buat, no, baru) {
       ? `UNION SELECT ${cfg.col} FROM ${cfg.h} WHERE ${cfg.col} IN (${daftarParam(req, baru[tipe])})`
       : "";
     const kolom = [...new Set([...aturan.kunci, "NoSPK"])];
+    // Packing tidak menyimpan satuan ukuran.
+    const satuan = tipe === "packing" ? ["NULL", "NULL"] : ["h.IdUOMTblLebar", "h.IdUOMPanjang"];
     const { recordset } = await req.query(`
       SELECT x.arah, x.label, k.Jenis AS namaJenis, ${aturan.grade ? aturan.grade.nama : "NULL"} AS namaGrade,
+        ${satuan[0]} AS uomLebar, ${satuan[1]} AS uomPanjang,
         ${kolom.map((c) => `h.${c}`).join(", ")}, d.Tebal, d.Lebar, d.Panjang, d.JmlhBatang
       FROM (
         SELECT 'in' AS arah, m.label FROM (
@@ -164,6 +167,8 @@ async function hitungKelompok(buat, no, baru) {
           status: STATUS.filter(([c]) => r[c] === true).map((s) => s[1]).join(", "),
           ukuran: new Map(),
           batangPerLabel: new Map(),
+          isiLabel: new Map(),
+          isiKeluar: new Map(),
         };
         peta.set(kunci, g);
       }
@@ -177,6 +182,9 @@ async function hitungKelompok(buat, no, baru) {
       } else {
         g.ukuran.get(k).output += pcs;
       }
+      const isi = r.arah === "in" ? g.isiLabel : g.isiKeluar;
+      if (!isi.has(r.label)) isi.set(r.label, []);
+      isi.get(r.label).push({ ...ukuran, batang: pcs, uomLebar: r.uomLebar, uomPanjang: r.uomPanjang });
     }
     kelompok.push(...peta.values());
   }
@@ -191,8 +199,14 @@ async function alokasi(no, body) {
     .query(`SELECT 1 AS x FROM BongkarSusun_h WHERE NoBongkarSusun = @no`);
   if (!ada.recordset.length) throw httpError(404, `Bongkar Susun ${no} tidak ditemukan.`);
   const kelompok = await hitungKelompok(() => pool.request(), no, baru);
-  return kelompok.map(({ batangPerLabel, ukuran, ...g }) => ({
+  return kelompok.map(({ batangPerLabel, isiLabel, isiKeluar, ukuran, ...g }) => ({
     ...g,
+    label: [...isiLabel].map(([label, isi]) => ({
+      label,
+      baru: baru[g.tipe].includes(teks(label).toUpperCase()),
+      ukuran: isi,
+    })),
+    labelKeluar: [...isiKeluar].map(([label, isi]) => ({ label, ukuran: isi })),
     ukuran: [...ukuran.values()].sort(
       (a, b) => a.tebal - b.tebal || a.lebar - b.lebar || a.panjang - b.panjang,
     ),
