@@ -6,12 +6,10 @@ const { TIPE_CONFIG, TIPE_URUT, configByLabel } = require("./bongkar-susun-servi
  * OUTPUT BONGKAR SUSUN — label output dibuat langsung dari layar
  * Bongkar Susun. Aturan (keputusan user):
  *  - jumlah batang per tebal × lebar × panjang output HARUS sama dengan input;
- *  - jenis kayu, grade dan SPK output mengikuti input.
+ *  - jenis kayu dan grade output mengikuti input;
+ *  - SPK tidak membedakan batang: dipilih user per label output.
  * Input baru, label output dan tautannya disimpan dalam SATU transaksi.
  * ==========================================================*/
-
-/** false = batang dengan SPK berbeda boleh digabung (SPK ikut input terbanyak). */
-const SPK_HARUS_SAMA = true;
 
 const MAKS_LABEL_OUTPUT = 200;
 const MAKS_LABEL_INPUT = 500;
@@ -24,9 +22,8 @@ const STATUS = [
 ];
 const UOM = ["IdUOMTblLebar", "IdUOMPanjang"];
 
-const kunciSpk = SPK_HARUS_SAMA ? ["NoSPK"] : [];
 const WIP = {
-  kunci: ["IdJenisKayu", "IdGrade", ...kunciSpk, ...UOM, ...STATUS.map((s) => s[0])],
+  kunci: ["IdJenisKayu", "IdGrade", ...UOM, ...STATUS.map((s) => s[0])],
   salin: [
     "IdJenisKayu", "IdGrade", ...UOM, "NoSPK", "NoSPKAsal", ...STATUS.map((s) => s[0]),
     "IdWarehouse", "IdFJProfile", "IdFisik", "IdLokasi",
@@ -42,7 +39,7 @@ const WIP = {
  */
 const ATURAN = {
   st: {
-    kunci: ["IdJenisKayu", ...kunciSpk, ...UOM, "IsUpah"],
+    kunci: ["IdJenisKayu", ...UOM, "IsUpah"],
     salin: [
       "IdJenisKayu", "NoKayuBulat", ...UOM, "NoSPK", "IsUpah", "StartKering",
       "IsSticked", "IdLokasi", "IsBagusKulit", "IsSLP",
@@ -56,7 +53,7 @@ const ATURAN = {
   ccAkhir: { ...WIP, izin: "label_cca:create" },
   sanding: { ...WIP, izin: "label_snd:create" },
   packing: {
-    kunci: ["IdJenisKayu", "IdBarangJadi", ...kunciSpk, ...STATUS.map((s) => s[0])],
+    kunci: ["IdJenisKayu", "IdBarangJadi", ...STATUS.map((s) => s[0])],
     salin: [
       "IdJenisKayu", "IdBarangJadi", "NoSPK", "NoSPKAsal", ...STATUS.map((s) => s[0]),
       "IsSisa", "IdWarehouse", "IdFJProfile", "IdLokasi",
@@ -119,7 +116,7 @@ function daftarParam(req, label) {
 }
 
 /**
- * Batang input dan output per kelompok (jenis/grade/SPK) per ukuran. `baru` =
+ * Batang input dan output per kelompok (jenis/grade) per ukuran. `baru` =
  * label hasil scan yang belum tersimpan; `buat` membuat Request (pool/transaksi).
  */
 async function hitungKelompok(buat, no, baru) {
@@ -163,15 +160,16 @@ async function hitungKelompok(buat, no, baru) {
           kunci,
           jenis: teks(r.namaJenis) || "-",
           grade: teks(r.namaGrade),
-          spk: teks(r.NoSPK),
           status: STATUS.filter(([c]) => r[c] === true).map((s) => s[1]).join(", "),
           ukuran: new Map(),
           batangPerLabel: new Map(),
+          spkLabel: new Map(),
           isiLabel: new Map(),
           isiKeluar: new Map(),
         };
         peta.set(kunci, g);
       }
+      g.spkLabel.set(r.label, teks(r.NoSPK));
       const ukuran = { tebal: angka(r.Tebal), lebar: angka(r.Lebar), panjang: angka(r.Panjang) };
       const k = kunciUkuran(ukuran);
       if (!g.ukuran.has(k)) g.ukuran.set(k, { ...ukuran, input: 0, output: 0 });
@@ -191,6 +189,21 @@ async function hitungKelompok(buat, no, baru) {
   return kelompok;
 }
 
+/** SPK label input di kelompok ini, batang terbanyak dulu. */
+function spkInput(g) {
+  const batang = new Map();
+  for (const [label, pcs] of g.batangPerLabel) {
+    const spk = g.spkLabel.get(label);
+    if (spk) batang.set(spk, (batang.get(spk) || 0) + pcs);
+  }
+  return [...batang].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([spk]) => spk);
+}
+
+async function spkAktif(req) {
+  const { recordset } = await req.query("SELECT NoSPK FROM MstSPK_h WHERE [Enable] = 1 ORDER BY NoSPK DESC");
+  return recordset.map((r) => teks(r.NoSPK)).filter(Boolean);
+}
+
 /** POST alokasi — hanya membaca: sisa batang yang masih harus dibuatkan output. */
 async function alokasi(no, body) {
   const baru = rapikanInput(body?.input);
@@ -199,18 +212,22 @@ async function alokasi(no, body) {
     .query(`SELECT 1 AS x FROM BongkarSusun_h WHERE NoBongkarSusun = @no`);
   if (!ada.recordset.length) throw httpError(404, `Bongkar Susun ${no} tidak ditemukan.`);
   const kelompok = await hitungKelompok(() => pool.request(), no, baru);
-  return kelompok.map(({ batangPerLabel, isiLabel, isiKeluar, ukuran, ...g }) => ({
+  const data = kelompok.map(({ batangPerLabel, spkLabel, isiLabel, isiKeluar, ukuran, ...g }) => ({
     ...g,
+    spk: spkInput({ batangPerLabel, spkLabel }).join(", "),
+    spkInput: spkInput({ batangPerLabel, spkLabel }),
     label: [...isiLabel].map(([label, isi]) => ({
       label,
+      spk: spkLabel.get(label),
       baru: baru[g.tipe].includes(teks(label).toUpperCase()),
       ukuran: isi,
     })),
-    labelKeluar: [...isiKeluar].map(([label, isi]) => ({ label, ukuran: isi })),
+    labelKeluar: [...isiKeluar].map(([label, isi]) => ({ label, spk: spkLabel.get(label), ukuran: isi })),
     ukuran: [...ukuran.values()].sort(
       (a, b) => a.tebal - b.tebal || a.lebar - b.lebar || a.panjang - b.panjang,
     ),
   }));
+  return { data, spkAktif: await spkAktif(pool.request()) };
 }
 
 /** Input baru: harus ada, belum terpakai, dan tidak lebih muda dari transaksi. */
@@ -254,14 +271,37 @@ async function simpanInput(tx, no, tgl, baru) {
   return total;
 }
 
+/**
+ * SPK label output: SPK inputnya sendiri atau SPK aktif. Tablet lama tidak
+ * mengirim SPK; itu hanya diterima bila inputnya tidak bercampur SPK.
+ */
+function pilihSpk(g, spk, aktif) {
+  const asal = spkInput(g);
+  const pilihan = teks(spk);
+  if (!pilihan) {
+    if (!asal.length) return null;
+    if (spk === undefined && asal.length === 1) return asal[0];
+    throw httpError(
+      400,
+      spk === undefined
+        ? `Input ${g.jenis} punya beberapa SPK. Perbarui aplikasi untuk memilih SPK output.`
+        : `SPK output ${g.jenis} belum dipilih`,
+    );
+  }
+  if (!asal.includes(pilihan) && !aktif.includes(pilihan)) {
+    throw httpError(400, `SPK ${pilihan} tidak ditemukan atau sudah tidak aktif`);
+  }
+  return pilihan;
+}
+
 /** Mencocokkan output dari klien dengan sisa input; melempar 400 bila tidak pas. */
-function cocokkan(kelompok, output) {
+function cocokkan(kelompok, output, aktif = []) {
   const peta = new Map(kelompok.map((g) => [`${g.tipe}#${g.kunci}`, g]));
   const rencana = [];
   for (const o of output) {
     const g = peta.get(`${o?.tipe}#${o?.kunci}`);
     if (!g || !g.batangPerLabel.size) {
-      throw httpError(400, "Jenis, grade, atau SPK output tidak ada di input. Muat ulang lalu coba kembali.");
+      throw httpError(400, "Jenis atau grade output tidak ada di input. Muat ulang lalu coba kembali.");
     }
     const baris = new Map();
     for (const u of Array.isArray(o.ukuran) ? o.ukuran : []) {
@@ -278,7 +318,7 @@ function cocokkan(kelompok, output) {
       else baris.set(k, { tebal: asal.tebal, lebar: asal.lebar, panjang: asal.panjang, batang: pcs });
     }
     if (!baris.size) throw httpError(400, "Ada output yang belum diisi jumlah batangnya");
-    rencana.push({ kelompok: g, baris: [...baris.values()] });
+    rencana.push({ kelompok: g, spk: pilihSpk(g, o.spk, aktif), baris: [...baris.values()] });
   }
 
   const beda = [];
@@ -299,14 +339,18 @@ function cocokkan(kelompok, output) {
   return rencana;
 }
 
-/** Label contoh: input dengan batang terbanyak di kelompoknya. */
-const labelSumber = (g) =>
-  [...g.batangPerLabel].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0][0];
+/** Label contoh: diutamakan yang SPK-nya sama, lalu yang batangnya terbanyak. */
+const labelSumber = (g, spk) => {
+  const sama = (label) => (teks(g.spkLabel.get(label)) === teks(spk) ? 1 : 0);
+  return [...g.batangPerLabel].sort(
+    (a, b) => sama(b[0]) - sama(a[0]) || b[1] - a[1] || (a[0] < b[0] ? -1 : 1),
+  )[0][0];
+};
 
 async function buatLabel(tx, no, tgl, idOrgTelly, rencana) {
   const nomor = {};
   const dibuat = [];
-  for (const { kelompok: g, baris } of rencana) {
+  for (const { kelompok: g, spk, baris } of rencana) {
     const cfg = CFG[g.tipe];
     const aturan = ATURAN[g.tipe];
     const huruf = PREFIX[g.tipe];
@@ -325,7 +369,8 @@ async function buatLabel(tx, no, tgl, idOrgTelly, rencana) {
 
     const req = new sql.Request(tx);
     req.input("baru", sql.VarChar(50), label);
-    req.input("sumber", sql.VarChar(50), labelSumber(g));
+    req.input("sumber", sql.VarChar(50), labelSumber(g, spk));
+    req.input("spk", sql.VarChar(50), spk);
     req.input("no", sql.VarChar(50), no);
     req.input("tgl", sql.Date, tgl);
     req.input("telly", sql.Int, idOrgTelly);
@@ -338,9 +383,10 @@ async function buatLabel(tx, no, tgl, idOrgTelly, rencana) {
       return `(@baru, ${i + 1}, @t${i}, @w${i}, @p${i}, @b${i})`;
     });
     const salin = aturan.salin.join(", ");
+    const nilaiSalin = aturan.salin.map((c) => (c === "NoSPK" ? "@spk" : c)).join(", ");
     const hasil = await req.query(`
       INSERT INTO ${cfg.h} (${cfg.col}, DateCreate, IdOrgTelly, HasBeenPrinted, ${aturan.jam ? "Jam, IsLembur, " : ""}${salin})
-      SELECT @baru, @tgl, @telly, 0, ${aturan.jam ? "@jam, 0, " : ""}${salin} FROM ${cfg.h} WHERE ${cfg.col} = @sumber;
+      SELECT @baru, @tgl, @telly, 0, ${aturan.jam ? "@jam, 0, " : ""}${nilaiSalin} FROM ${cfg.h} WHERE ${cfg.col} = @sumber;
       INSERT INTO ${cfg.d} (${cfg.col}, NoUrut, Tebal, Lebar, Panjang, JmlhBatang) VALUES ${nilai.join(", ")};
       INSERT INTO ${cfg.output} (NoBongkarSusun, ${cfg.col}) VALUES (@no, @baru);
       SELECT COUNT(*) AS n FROM ${cfg.h} WHERE ${cfg.col} = @baru;
@@ -399,7 +445,7 @@ async function simpan(no, body, { user, idUsername, izin } = {}) {
       const jumlahInput = await simpanInput(tx, no, tgl, baru);
       const kosong = Object.fromEntries(TIPE_URUT.map((t) => [t, []]));
       const kelompok = await hitungKelompok(() => new sql.Request(tx), no, kosong);
-      const rencana = cocokkan(kelompok, output);
+      const rencana = cocokkan(kelompok, output, output.length ? await spkAktif(new sql.Request(tx)) : []);
       const label = await buatLabel(tx, no, tgl, idOrgTelly, rencana);
 
       const cat = new sql.Request(tx);
@@ -417,4 +463,4 @@ async function simpan(no, body, { user, idUsername, izin } = {}) {
   }
 }
 
-module.exports = { alokasi, simpan, cocokkan, rapikanInput, SPK_HARUS_SAMA };
+module.exports = { alokasi, simpan, cocokkan, rapikanInput };

@@ -78,8 +78,8 @@ exports.saveDetail = async (req, res) => {
 /* POST /api/bongkar-susun/:no/alokasi — sisa batang per ukuran, tanpa menulis */
 exports.alokasi = async (req, res) => {
   try {
-    const data = await outputSvc.alokasi(req.params.no, req.body || {});
-    res.json({ success: true, data });
+    const { data, spkAktif } = await outputSvc.alokasi(req.params.no, req.body || {});
+    res.json({ success: true, data, spkAktif });
   } catch (err) {
     fail(res, err);
   }
