@@ -71,11 +71,11 @@ exports.kbLaporan = handle('kb laporan', async (req) => ({
 }));
 exports.racipanItems = handle('racipan items', (req) => svc.racipanItems(req.params.noso, req.query));
 exports.racipanSave = handle('racipan save', async (req) => ({
-  message: 'Hasil opname racipan berhasil disimpan',
+  message: 'Hasil opname racip berhasil disimpan',
   data: await svc.racipanSave(req.params.noso, req.body?.items, req.username),
 }));
 exports.racipanRemove = handle('racipan delete', async (req) => ({
-  message: 'Hasil opname racipan berhasil dihapus',
+  message: 'Hasil opname racip berhasil dihapus',
   data: await svc.racipanRemove(req.params.noso, {
     jenis: req.query.jenis,
     tebal: req.query.tebal,

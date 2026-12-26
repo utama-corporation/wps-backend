@@ -822,7 +822,7 @@ async function racipanRemove(noso, key) {
   const l = Number(lebar);
   const p = Number(panjang);
   if (!j || !Number.isFinite(t) || !Number.isFinite(l) || !Number.isFinite(p)) {
-    throw badReq('Baris racipan wajib diisi (jenis, tebal, lebar, panjang).');
+    throw badReq('Baris racip wajib diisi (jenis, tebal, lebar, panjang).');
   }
   const pool = await poolPromise;
   const r = await pool
@@ -837,6 +837,15 @@ async function racipanRemove(noso, key) {
     );
   if (!r.rowsAffected[0]) throw notFound('Hasil opname tidak ditemukan');
   return { Jenis: j, Tebal: t, Lebar: l, Panjang: p };
+}
+
+/**
+ * Saldo racipan dalam m3 dari ukuran (mm x mm x feet) dan batang. Kolom Akhir
+ * di database berisi ton yang sudah dibulatkan per batang.
+ */
+function racipanM3({ Tebal, Lebar, Panjang, AkhirJlhBtg }) {
+  const m3 = (Number(Tebal) * Number(Lebar) * Number(Panjang) * 304.8 * toInt(AkhirJlhBtg)) / 1e9;
+  return Number.isFinite(m3) ? Math.round(m3 * 1e4) / 1e4 : 0;
 }
 
 // Selisih opname racipan: baseline beku vs hasil fisik (untuk cetak).
@@ -860,6 +869,7 @@ async function racipanLaporan(noso) {
       Lebar: Number(x.Lebar) || 0,
       Panjang: Number(x.Panjang) || 0,
       Akhir: Number(x.Akhir) || 0,
+      AkhirM3: racipanM3(x),
       AkhirJlhBtg: akhirBtg,
       QtyFisik: qtyFisik,
       Selisih: qtyFisik === null ? null : qtyFisik - akhirBtg,
